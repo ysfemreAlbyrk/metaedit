@@ -1,0 +1,41 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/metaedit-core",
+    "crates/metaedit-cli",
+    "crates/metaedit-gui",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["albayrak"]
+
+[workspace.dependencies]
+metaedit-core = { path = "crates/metaedit-core" }
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+anyhow = "1"
+chrono = { version = "0.4", features = ["serde"] }
+kamadak-exif = "0.6"
+img-parts = "0.4"
+lopdf = "0.48"
+filetime = "0.2"
+clap = { version = "4", features = ["derive", "wrap_help"] }
+eframe = "0.33"
+egui = "0.33"
+egui_extras = "0.33"
+rfd = "0.15"
+dirs = "6"
+sha2 = "0.10"
+hex = "0.4"
+walkdir = "2"
+tracing = "0.1"
+tracing-subscriber = "0.3"
+
+[profile.release]
+opt-level = 2
+lto = "thin"

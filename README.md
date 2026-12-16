@@ -1,0 +1,142 @@
+<p align="center">
+  <img src="assets/banner.png" alt="metaedit — universal metadata editor" width="100%">
+</p>
+
+<p align="center">
+  <strong>Read & edit the metadata of any file — EXIF, PNG chunks, PDF info, filesystem times —<br>
+  with a git-style history of every change.</strong>
+</p>
+
+<p align="center">
+  <a href="#installation">Install</a> ·
+  <a href="#cli">CLI</a> ·
+  <a href="#gui">GUI</a> ·
+  <a href="#fields">Fields</a> ·
+  <a href="#for-ai-agents">AI agents</a>
+</p>
+
+---
+
+## What it does
+
+`metaedit` is a small Rust workspace with three parts:
+
+| crate | binary | purpose |
+|---|---|---|
+| `metaedit-core` | — | detection, field registry, read/write providers, history engine |
+| `metaedit-cli` | `metaedit` | scriptable / AI-friendly command line (`--json` everywhere) |
+| `metaedit-gui` | `metaedit-gui` | desktop app (egui) — tabs, compare, structure inspection |
+
+<p align="center">
+  <img src="assets/screenshot.png" alt="metaedit GUI" width="90%">
+</p>
+
+## Installation
+
+```sh
+cargo install --path crates/metaedit-cli   # → `metaedit`
+cargo install --path crates/metaedit-gui   # → `metaedit-gui`
+```
+
+Or grab `metaedit.exe` / `metaedit-gui.exe` from the latest
+[release](https://github.com/ysfemreAlbyrk/metaedit/releases).
+
+## CLI
+
+Designed for both humans and AI agents — every command accepts `--json`,
+errors carry stable codes + hints, and `metaedit docs` emits a full
+self-contained HTML reference.
+
+```sh
+metaedit inspect photo.jpg               # list all fields
+metaedit get photo.jpg exif.artist       # one value
+metaedit set photo.jpg --set exif.artist="Jane" --set fs.modified="2020-01-01 12:00:00"
+metaedit schema --kind jpeg              # what can I edit on this kind?
+metaedit docs                            # write metaedit-docs.html
+metaedit history photo.jpg               # every change ever made
+metaedit undo photo.jpg                  # revert the last change
+metaedit restore photo.jpg <id>          # revert to any snapshot
+metaedit structure photo.png             # raw container layout
+```
+
+**Editing model.** metaedit edits *in place* whenever it can. When a write
+fails (locked file, unsupported layout) it falls back to writing
+`file.copy1.ext` and tells you which strategy was used. Before every mutation
+a byte-level snapshot is stored under
+`%LOCALAPPDATA%/metaedit/history/<sha>/` — so `undo` and `restore` always work,
+and undoing is itself a recorded, undoable change.
+
+```jsonc
+// metaedit inspect photo.jpg --json
+{
+  "path": "photo.jpg",
+  "kind": "jpeg",
+  "fields": [
+    { "key": "exif.make", "label": "Make", "value": "Canon", "writable": true, "source": "exif" },
+    { "key": "file.mime_type", "label": "MIME Type", "value": "image/jpeg", "writable": false }
+  ]
+}
+```
+
+## GUI
+
+`metaedit-gui` — or drop a file onto the window. Three modes from the header:
+
+- **Edit** — tabbed multi-file editing. Fields grouped by namespace
+  (exif / png / pdf / xmp / file / fs / image), per-field copy & "now"
+  buttons, modified indicators, collapsible groups, filter, JSON
+  copy/export, image preview window, history sidebar with restore.
+- **Compare** — load two files side by side. Unified aligned rows show the
+  ordered union of both files' fields; `→`/`←` buttons push a value into the
+  other side's pending edits when that field is writable there. `≠` marks
+  differing values; `⇄` swaps sides.
+- **Structure** — the container's physical layout: PNG chunks with CRC
+  validation and ancillary/private flags, JPEG markers with APPn/EXIF/XMP/ICC
+  previews, WebP RIFF, GIF blocks, TIFF IFDs, PDF objects — including
+  trailing bytes after the logical end (where hidden data lives).
+
+Shortcuts: `Ctrl+O` open · `Ctrl+S` save · `Ctrl+Z` undo · `Ctrl+W` close tab ·
+`Ctrl(+Shift)+Tab` cycle tabs. Middle-click a tab to close it.
+
+## Fields
+
+64 registered fields across 7 namespaces:
+
+| namespace | writable | examples |
+|---|---|---|
+| `exif.*` | ✅ | artist, copyright, datetime_original, make, model, gps_latitude… (JPEG, PNG eXIf, WebP, TIFF) |
+| `png.*` | ✅ | title, author, description, comment… (tEXt/iTXt chunks) |
+| `pdf.*` | ✅ | title, author, subject, keywords, creator, producer, dates |
+| `fs.*` | ✅ | modified, accessed, created (SetFileTime on Windows) |
+| `file.*` | read-only | name, size, mime_type, permissions, extension… |
+| `image.*` | read-only | width, height, bit_depth, color_type, interlace, compression |
+| `xmp.*` | read-only | raw XMP packet |
+
+Read-only fields are computed from the file itself (headers, OS stat) —
+they're shown and exported but can't be edited.
+
+## For AI agents
+
+```sh
+metaedit --help           # documented exit codes: 0 ok, 1 error, 4 partial
+metaedit schema           # machine-readable field registry
+metaedit inspect f --json # stable JSON on every command
+```
+
+Errors are structured — `{ "code": "UNKNOWN_FIELD", "hint": "did you mean
+exif.make?" }`. `metaedit docs` produces a single-file HTML reference
+(field tables + the full JSON registry embedded for parsers).
+
+## Layout
+
+```
+crates/metaedit-core   engine: detect → providers → engine → history
+crates/metaedit-cli    metaedit binary
+crates/metaedit-gui    metaedit-gui binary (eframe/egui, Phosphor icons)
+assets/                generated art — cargo run -p metaedit-gui --example gen_assets
+scripts/               dev utilities (screenshot capture)
+```
+
+## License
+
+MIT — see [LICENSE](LICENSE).

@@ -1,0 +1,490 @@
+//! End-to-end tests: generate minimal containers, edit metadata, verify,
+//! and exercise the history/undo machinery.
+
+use std::path::{Path, PathBuf};
+
+use metaedit_core::{
+    apply_edits, history_entries, inspect, restore_to, undo, EditOptions, FieldEdit, FieldStatus,
+};
+
+fn workdir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir()
+        .join("metaedit-tests")
+        .join(format!("{}-{}", name, std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn set(path: &Path, edits: Vec<FieldEdit>) -> metaedit_core::EditReport {
+    apply_edits(path, &edits, &EditOptions::default()).unwrap()
+}
+
+fn field<'a>(insp: &'a metaedit_core::Inspection, key: &str) -> Option<&'a str> {
+    insp.fields
+        .iter()
+        .find(|f| f.key == key)
+        .and_then(|f| f.value.as_deref())
+}
+
+// ---------------------------------------------------------------------------
+// fixture generators
+// ---------------------------------------------------------------------------
+
+fn png_bytes() -> Vec<u8> {
+    fn chunk(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
+        let mut v = Vec::with_capacity(data.len() + 12);
+        v.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        v.extend_from_slice(kind);
+        v.extend_from_slice(data);
+        let mut hasher = crc32fast::Hasher::new();
+        hasher.update(kind);
+        hasher.update(data);
+        v.extend_from_slice(&hasher.finalize().to_be_bytes());
+        v
+    }
+    let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+    let ihdr = [
+        0, 0, 0, 1, // width 1
+        0, 0, 0, 1, // height 1
+        8, 6, 0, 0, 0, // 8-bit RGBA
+    ];
+    out.extend(chunk(b"IHDR", &ihdr));
+    let idat = miniz_oxide::deflate::compress_to_vec_zlib(&[0, 255, 0, 0, 255], 6);
+    out.extend(chunk(b"IDAT", &idat));
+    out.extend(chunk(b"IEND", &[]));
+    out
+}
+
+fn pdf_bytes() -> Vec<u8> {
+    use lopdf::{dictionary, Document, Object};
+    let mut doc = Document::with_version("1.7");
+    let pages_id = doc.new_object_id();
+    let page = dictionary! {
+        "Type" => "Page",
+        "Parent" => pages_id,
+        "MediaBox" => vec![0.into(), 0.into(), 612.into(), 792.into()],
+    };
+    let page_id = doc.add_object(page);
+    let pages = dictionary! {
+        "Type" => "Pages",
+        "Kids" => vec![Object::Reference(page_id)],
+        "Count" => 1,
+    };
+    doc.objects.insert(pages_id, pages.into());
+    let catalog_id = doc.add_object(dictionary! {
+        "Type" => "Catalog",
+        "Pages" => pages_id,
+    });
+    doc.trailer.set("Root", catalog_id);
+    let mut buf = Vec::new();
+    doc.save_to(&mut buf).unwrap();
+    buf
+}
+
+fn jpeg_bytes() -> Vec<u8> {
+    // Minimal JPEG: SOI + a JFIF-ish APP0 + SOF0 (2x3, 8-bit, 3 comps) + EOI.
+    vec![
+        0xFF, 0xD8, // SOI
+        0xFF, 0xE0, 0x00, 0x10, // APP0, len 16
+        b'J', b'F', b'I', b'F', 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00,
+        0xFF, 0xC0, 0x00, 0x11, // SOF0, len 17
+        0x08, 0x00, 0x03, 0x00, 0x02, 0x03, // 8-bit, h=3, w=2, 3 components
+        0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01,
+        0xFF, 0xD9, // EOI
+    ]
+}
+
+fn gif_bytes() -> Vec<u8> {
+    // GIF89a, 4x3, GCT (4 colors, 8-bit res), interlaced image descriptor.
+    let mut v = Vec::new();
+    v.extend_from_slice(b"GIF89a");
+    v.extend_from_slice(&[0x04, 0x00, 0x03, 0x00, 0xF1, 0x00, 0x00]); // LSD
+    v.extend_from_slice(&[0u8; 12]); // GCT: 3 << (1+1) = 12 bytes
+    v.extend_from_slice(&[0x2C, 0, 0, 0, 0, 0x04, 0x00, 0x03, 0x00, 0x40]); // interlaced
+    v.extend_from_slice(&[0x02, 0x02, 0x44, 0x01, 0x00]); // LZW data
+    v.push(0x3B);
+    v
+}
+
+fn webp_bytes() -> Vec<u8> {
+    // RIFF/WEBP with a single VP8L chunk: 10x20 lossless.
+    let bits: u32 = 9 | (19 << 14); // w-1 | (h-1) << 14
+    let mut payload = vec![0x2F];
+    payload.extend_from_slice(&bits.to_le_bytes());
+    let mut v = Vec::new();
+    v.extend_from_slice(b"RIFF");
+    v.extend_from_slice(&((12 + 8 + payload.len() + 1 - 8) as u32).to_le_bytes());
+    v.extend_from_slice(b"WEBP");
+    v.extend_from_slice(b"VP8L");
+    v.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+    v.extend_from_slice(&payload);
+    v.push(0); // odd-size pad
+    v
+}
+
+// ---------------------------------------------------------------------------
+// tests
+// ---------------------------------------------------------------------------
+
+#[test]
+fn jpeg_exif_roundtrip() {
+    let dir = workdir("jpeg");
+    let file = dir.join("photo.jpg");
+    std::fs::write(&file, jpeg_bytes()).unwrap();
+
+    let report = set(
+        &file,
+        vec![
+            FieldEdit { key: "exif.make".into(), value: Some("Canon".into()) },
+            FieldEdit {
+                key: "exif.datetime_original".into(),
+                value: Some("2026-03-15 10:30:00".into()),
+            },
+            FieldEdit { key: "exif.gps_latitude".into(), value: Some("41.0082".into()) },
+            FieldEdit { key: "exif.orientation".into(), value: Some("6".into()) },
+        ],
+    );
+    assert!(report.ok(), "outcomes: {:?}", report.outcomes);
+
+    let insp = inspect(&file).unwrap();
+    assert_eq!(field(&insp, "exif.make"), Some("Canon"));
+    assert_eq!(field(&insp, "exif.datetime_original"), Some("2026-03-15 10:30:00"));
+    let lat: f64 = field(&insp, "exif.gps_latitude").unwrap().parse().unwrap();
+    assert!((lat - 41.0082).abs() < 0.0001);
+    assert_eq!(field(&insp, "exif.orientation"), Some("6"));
+
+    // removal
+    let report = set(
+        &file,
+        vec![FieldEdit { key: "exif.make".into(), value: None }],
+    );
+    assert!(report.ok());
+    let insp = inspect(&file).unwrap();
+    assert_eq!(field(&insp, "exif.make"), None);
+
+    // history + undo
+    let entries = history_entries(&file).unwrap();
+    assert!(entries.len() >= 2);
+    undo(&file).unwrap(); // undoes removal -> make is back
+    let insp = inspect(&file).unwrap();
+    assert_eq!(field(&insp, "exif.make"), Some("Canon"));
+}
+
+#[test]
+fn png_text_and_exif_roundtrip() {
+    let dir = workdir("png");
+    let file = dir.join("render.png");
+    std::fs::write(&file, png_bytes()).unwrap();
+
+    let report = set(
+        &file,
+        vec![
+            FieldEdit { key: "png.title".into(), value: Some("Test Image".into()) },
+            FieldEdit { key: "png.comment".into(), value: Some("héllo ünıcode".into()) },
+            FieldEdit { key: "exif.software".into(), value: Some("metaedit".into()) },
+        ],
+    );
+    assert!(report.ok(), "outcomes: {:?}", report.outcomes);
+
+    let insp = inspect(&file).unwrap();
+    assert_eq!(field(&insp, "png.title"), Some("Test Image"));
+    assert_eq!(field(&insp, "png.comment"), Some("héllo ünıcode"));
+    assert_eq!(field(&insp, "exif.software"), Some("metaedit"));
+}
+
+#[test]
+fn pdf_info_roundtrip() {
+    let dir = workdir("pdf");
+    let file = dir.join("doc.pdf");
+    std::fs::write(&file, pdf_bytes()).unwrap();
+
+    let report = set(
+        &file,
+        vec![
+            FieldEdit { key: "pdf.title".into(), value: Some("Quarterly Report".into()) },
+            FieldEdit { key: "pdf.author".into(), value: Some("Jane Doe".into()) },
+            FieldEdit { key: "pdf.keywords".into(), value: Some("finance, q1".into()) },
+            FieldEdit {
+                key: "pdf.creation_date".into(),
+                value: Some("2020-01-02 03:04:05".into()),
+            },
+        ],
+    );
+    assert!(report.ok(), "outcomes: {:?}", report.outcomes);
+
+    let insp = inspect(&file).unwrap();
+    assert_eq!(field(&insp, "pdf.title"), Some("Quarterly Report"));
+    assert_eq!(field(&insp, "pdf.author"), Some("Jane Doe"));
+    assert_eq!(field(&insp, "pdf.creation_date"), Some("2020-01-02 03:04:05"));
+    assert_eq!(field(&insp, "pdf.page_count"), Some("1"));
+
+    // restore to pre-edit snapshot
+    let entries = history_entries(&file).unwrap();
+    assert_eq!(entries.len(), 1);
+    restore_to(&file, entries[0].id).unwrap();
+    let insp = inspect(&file).unwrap();
+    assert_eq!(field(&insp, "pdf.title"), None);
+}
+
+#[test]
+fn fs_times_and_copy_fallback() {
+    let dir = workdir("fs");
+    let file = dir.join("plain.bin");
+    std::fs::write(&file, b"hello").unwrap();
+
+    let report = set(
+        &file,
+        vec![FieldEdit {
+            key: "fs.modified".into(),
+            value: Some("2001-02-03 04:05:06".into()),
+        }],
+    );
+    assert!(report.ok(), "outcomes: {:?}", report.outcomes);
+    let insp = inspect(&file).unwrap();
+    assert_eq!(field(&insp, "fs.modified"), Some("2001-02-03 04:05:06"));
+
+    // fs.created on Windows should work; on other platforms it must fail cleanly
+    let report = set(
+        &file,
+        vec![FieldEdit {
+            key: "fs.created".into(),
+            value: Some("2001-02-03 04:05:06".into()),
+        }],
+    );
+    #[cfg(windows)]
+    assert!(report.ok(), "outcomes: {:?}", report.outcomes);
+    #[cfg(not(windows))]
+    assert!(!report.ok());
+}
+
+#[test]
+fn explicit_output_copy() {
+    let dir = workdir("copy");
+    let file = dir.join("photo.jpg");
+    let out = dir.join("photo-edited.jpg");
+    std::fs::write(&file, jpeg_bytes()).unwrap();
+
+    let report = apply_edits(
+        &file,
+        &[FieldEdit { key: "exif.artist".into(), value: Some("Jane".into()) }],
+        &EditOptions { output: Some(out.clone()), ..Default::default() },
+    )
+    .unwrap();
+    assert_eq!(report.strategy, metaedit_core::Strategy::Copy);
+    assert_eq!(report.output_path, out);
+    // original untouched
+    let insp = inspect(&file).unwrap();
+    assert_eq!(field(&insp, "exif.artist"), None);
+    // copy has the data
+    let insp = inspect(&out).unwrap();
+    assert_eq!(field(&insp, "exif.artist"), Some("Jane"));
+}
+
+#[test]
+fn validation_errors_are_friendly() {
+    let dir = workdir("errs");
+    let file = dir.join("photo.jpg");
+    std::fs::write(&file, jpeg_bytes()).unwrap();
+
+    // unknown field with suggestion
+    let err = apply_edits(
+        &file,
+        &[FieldEdit { key: "exif.mak".into(), value: Some("x".into()) }],
+        &EditOptions::default(),
+    )
+    .unwrap_err();
+    assert_eq!(err.code, metaedit_core::ErrorCode::UnknownField);
+    assert!(err.hint.unwrap().contains("exif.make"));
+
+    // field not applicable to kind
+    let err = apply_edits(
+        &file,
+        &[FieldEdit { key: "pdf.title".into(), value: Some("x".into()) }],
+        &EditOptions::default(),
+    )
+    .unwrap_err();
+    assert_eq!(err.code, metaedit_core::ErrorCode::FieldNotWritable);
+
+    // invalid value
+    let report = apply_edits(
+        &file,
+        &[FieldEdit {
+            key: "exif.datetime_original".into(),
+            value: Some("not a date".into()),
+        }],
+        &EditOptions::default(),
+    )
+    .unwrap();
+    assert!(report
+        .outcomes
+        .iter()
+        .any(|o| o.status == FieldStatus::Failed));
+}
+
+#[test]
+fn file_facts_everywhere() {
+    let dir = workdir("facts");
+    let file = dir.join("weird.bin");
+    std::fs::write(&file, b"\x00\x01\x02").unwrap();
+
+    let insp = inspect(&file).unwrap();
+    assert_eq!(field(&insp, "file.name"), Some("weird.bin"));
+    assert_eq!(field(&insp, "file.extension"), Some("bin"));
+    assert_eq!(field(&insp, "file.size_bytes"), Some("3"));
+    assert_eq!(field(&insp, "file.type"), Some("other"));
+    assert_eq!(field(&insp, "file.mime_type"), Some("application/octet-stream"));
+    assert_eq!(field(&insp, "file.readonly"), Some("false"));
+    assert!(field(&insp, "file.permissions").is_some());
+    assert!(field(&insp, "file.directory").is_some());
+    // fs.* fields still present on unknown kinds
+    assert!(field(&insp, "fs.modified").is_some());
+}
+
+#[test]
+fn jpeg_structural_facts() {
+    let dir = workdir("jpgfacts");
+    let file = dir.join("photo.jpg");
+    std::fs::write(&file, jpeg_bytes()).unwrap();
+
+    let insp = inspect(&file).unwrap();
+    assert_eq!(field(&insp, "image.width"), Some("2"));
+    assert_eq!(field(&insp, "image.height"), Some("3"));
+    assert_eq!(field(&insp, "image.bit_depth"), Some("8"));
+    assert_eq!(field(&insp, "image.color_type"), Some("YCbCr"));
+    assert_eq!(field(&insp, "image.compression"), Some("JPEG (baseline)"));
+    assert_eq!(field(&insp, "image.interlace"), Some("Non-Interlaced"));
+    assert_eq!(field(&insp, "file.mime_type"), Some("image/jpeg"));
+    assert_eq!(field(&insp, "file.type"), Some("JPEG"));
+}
+
+#[test]
+fn png_structural_facts() {
+    let dir = workdir("pngfacts");
+    let file = dir.join("render.png");
+    std::fs::write(&file, png_bytes()).unwrap();
+
+    let insp = inspect(&file).unwrap();
+    assert_eq!(field(&insp, "image.width"), Some("1"));
+    assert_eq!(field(&insp, "image.height"), Some("1"));
+    assert_eq!(field(&insp, "image.bit_depth"), Some("8"));
+    assert_eq!(field(&insp, "image.color_type"), Some("RGBA"));
+    assert_eq!(field(&insp, "image.compression"), Some("Deflate"));
+    assert_eq!(field(&insp, "image.interlace"), Some("Non-Interlaced"));
+    assert!(field(&insp, "image.megapixels").is_some());
+}
+
+#[test]
+fn gif_and_webp_facts() {
+    let dir = workdir("gifwebp");
+
+    let gif = dir.join("anim.gif");
+    std::fs::write(&gif, gif_bytes()).unwrap();
+    let insp = inspect(&gif).unwrap();
+    assert_eq!(field(&insp, "image.width"), Some("4"));
+    assert_eq!(field(&insp, "image.height"), Some("3"));
+    assert_eq!(field(&insp, "image.color_type"), Some("Indexed"));
+    assert_eq!(field(&insp, "image.compression"), Some("LZW"));
+    assert_eq!(field(&insp, "image.interlace"), Some("Interlaced"));
+    assert_eq!(field(&insp, "image.bit_depth"), Some("8"));
+    assert_eq!(field(&insp, "file.mime_type"), Some("image/gif"));
+
+    let webp = dir.join("pic.webp");
+    std::fs::write(&webp, webp_bytes()).unwrap();
+    let insp = inspect(&webp).unwrap();
+    assert_eq!(field(&insp, "image.width"), Some("10"));
+    assert_eq!(field(&insp, "image.height"), Some("20"));
+    assert_eq!(field(&insp, "image.compression"), Some("VP8L (lossless)"));
+    assert_eq!(field(&insp, "image.color_type"), Some("RGBA"));
+}
+
+#[test]
+fn computed_fields_are_read_only() {
+    let dir = workdir("ro");
+    let file = dir.join("photo.jpg");
+    std::fs::write(&file, jpeg_bytes()).unwrap();
+
+    let err = apply_edits(
+        &file,
+        &[FieldEdit { key: "file.mime_type".into(), value: Some("text/plain".into()) }],
+        &EditOptions::default(),
+    )
+    .unwrap_err();
+    assert_eq!(err.code, metaedit_core::ErrorCode::FieldNotWritable);
+    assert!(err.message.contains("read-only"));
+
+    let err = apply_edits(
+        &file,
+        &[FieldEdit { key: "image.width".into(), value: Some("999".into()) }],
+        &EditOptions::default(),
+    )
+    .unwrap_err();
+    assert_eq!(err.code, metaedit_core::ErrorCode::FieldNotWritable);
+}
+
+// ---------------------------------------------------------------------------
+// structure analysis
+// ---------------------------------------------------------------------------
+
+fn png_with_weird_chunks() -> Vec<u8> {
+    fn chunk(kind: &[u8; 4], data: &[u8], good_crc: bool) -> Vec<u8> {
+        let mut v = Vec::with_capacity(data.len() + 12);
+        v.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        v.extend_from_slice(kind);
+        v.extend_from_slice(data);
+        let mut hasher = crc32fast::Hasher::new();
+        hasher.update(kind);
+        hasher.update(data);
+        let crc = if good_crc { hasher.finalize() } else { hasher.finalize().wrapping_add(1) };
+        v.extend_from_slice(&crc.to_be_bytes());
+        v
+    }
+    let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+    let ihdr = [0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0];
+    out.extend(chunk(b"IHDR", &ihdr, true));
+    out.extend(chunk(b"abCD", b"hidden payload", true)); // private ancillary chunk
+    let idat = miniz_oxide::deflate::compress_to_vec_zlib(&[0, 255, 0, 0, 255], 6);
+    out.extend(chunk(b"IDAT", &idat, false)); // intentionally broken CRC
+    out.extend(chunk(b"IEND", &[], true));
+    out.extend_from_slice(b"PK\x03\x04-secret-appendix"); // data after IEND
+    out
+}
+
+#[test]
+fn structure_png_anomalies() {
+    let dir = workdir("structpng");
+    let file = dir.join("weird.png");
+    std::fs::write(&file, png_with_weird_chunks()).unwrap();
+
+    let rep = metaedit_core::analyze_structure(&file).unwrap();
+    let kinds: Vec<&str> = rep.segments.iter().map(|s| s.kind.as_str()).collect();
+    assert!(kinds.contains(&"IHDR") && kinds.contains(&"abCD") && kinds.contains(&"IEND"));
+    // unknown chunk described as such
+    let abcd = rep.segments.iter().find(|s| s.kind == "abCD").unwrap();
+    assert!(abcd.description.contains("unknown chunk"));
+    assert!(!abcd.critical); // first letter lowercase => ancillary
+    // IDAT CRC is broken
+    let idat = rep.segments.iter().find(|s| s.kind == "IDAT").unwrap();
+    assert_eq!(idat.crc_ok, Some(false));
+    // trailing data after IEND detected
+    assert_eq!(rep.trailing_bytes, 20);
+    assert!(rep.warnings.iter().any(|w| w.contains("after IEND")));
+    assert!(rep.warnings.iter().any(|w| w.contains("CRC mismatch")));
+}
+
+#[test]
+fn structure_jpeg_segments() {
+    let dir = workdir("structjpg");
+    let mut bytes = jpeg_bytes();
+    bytes.extend_from_slice(b"hidden-after-eoi");
+    let file = dir.join("photo.jpg");
+    std::fs::write(&file, &bytes).unwrap();
+
+    let rep = metaedit_core::analyze_structure(&file).unwrap();
+    let kinds: Vec<&str> = rep.segments.iter().map(|s| s.kind.as_str()).collect();
+    assert_eq!(kinds.first(), Some(&"SOI"));
+    assert!(kinds.contains(&"APP0") && kinds.contains(&"SOFC0") || kinds.contains(&"SOF0") || kinds.iter().any(|k| k.starts_with("SOF")));
+    assert!(kinds.contains(&"EOI"));
+    assert_eq!(rep.trailing_bytes, 16);
+    assert!(rep.warnings.iter().any(|w| w.contains("after EOI")));
+}

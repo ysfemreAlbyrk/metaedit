@@ -1,0 +1,31 @@
+[package]
+name = "metaedit-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Core engine for reading and writing file metadata (EXIF, PDF, filesystem)"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+chrono.workspace = true
+kamadak-exif.workspace = true
+img-parts.workspace = true
+lopdf.workspace = true
+filetime.workspace = true
+dirs.workspace = true
+sha2.workspace = true
+hex.workspace = true
+walkdir.workspace = true
+tracing.workspace = true
+miniz_oxide = "0.8"
+crc32fast = "1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.60", features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Time",
+    "Win32_Security",
+] }
