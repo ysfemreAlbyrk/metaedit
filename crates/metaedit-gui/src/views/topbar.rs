@@ -20,7 +20,15 @@ pub(crate) fn top_bar(app: &mut App, ctx: &egui::Context) {
                 .inner_margin(egui::Margin::symmetric(18, 0)),
         )
         .show(ctx, |ui| {
-            ui.horizontal(|ui| {
+            // ui.horizontal's child max_rect is truncated short of the
+            // panel's true height (content then centers too high) — give
+            // the row the panel's real rect explicitly.
+            ui.scope_builder(
+                UiBuilder::new()
+                    .id_salt("docbar_row")
+                    .max_rect(ui.max_rect())
+                    .layout(Layout::left_to_right(Align::Center)),
+                |ui| {
                 // Render the right-aligned control cluster first — its
                 // response rect tells us the exact width it consumed, so
                 // the tab strip gets a bounded region that never overlaps
@@ -61,12 +69,19 @@ pub(crate) fn top_bar(app: &mut App, ctx: &egui::Context) {
                 ScrollArea::horizontal()
                     .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                     .show(&mut strip, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 5.0;
-                            tab_strip(ui, app);
-                        });
+                        ui.scope_builder(
+                            UiBuilder::new()
+                                .id_salt("doc_tabs_row")
+                                .max_rect(ui.max_rect())
+                                .layout(Layout::left_to_right(Align::Center)),
+                            |ui| {
+                                ui.spacing_mut().item_spacing.x = 5.0;
+                                tab_strip(ui, app);
+                            },
+                        );
                     });
-            });
+                },
+            );
             // bottom hairline separating the bar from the content
             let sep = ui.max_rect();
             ui.painter().hline(

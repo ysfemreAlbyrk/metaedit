@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use eframe::egui;
-use egui::{pos2, vec2, Align2, Area, Color32, CornerRadius, CursorIcon, Frame, PointerButton, ResizeDirection, RichText, Sense, Shape, Stroke, ViewportCommand};
+use egui::{pos2, vec2, Align, Align2, Area, Color32, CornerRadius, CursorIcon, Frame, PointerButton, ResizeDirection, RichText, Sense, Shape, Stroke, ViewportCommand};
 use egui_phosphor::regular as ic;
 
 use crate::state::App;
@@ -64,7 +64,15 @@ pub(crate) fn title_bar(app: &mut App, ctx: &egui::Context) {
                 sep.max.y - 0.5,
                 Stroke::new(1.0, theme::EDGE),
             );
-            ui.horizontal(|ui| {
+            // ui.horizontal's child max_rect is truncated short of the
+            // panel's true height (content then centers too high) — give
+            // the row the panel's real rect explicitly.
+            ui.scope_builder(
+                egui::UiBuilder::new()
+                    .id_salt("titlebar_row")
+                    .max_rect(ui.max_rect())
+                    .layout(egui::Layout::left_to_right(Align::Center)),
+                |ui| {
                 ui.spacing_mut().item_spacing.x = 3.0;
                 // Tight wordmark: mark + "meta" + accent "edit", baseline-aligned.
                 let (mrect, _) = ui.allocate_exact_size(vec2(15.0, 15.0), Sense::hover());
@@ -103,7 +111,8 @@ pub(crate) fn title_bar(app: &mut App, ctx: &egui::Context) {
                         ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
                     }
                 });
-            });
+                },
+            );
         });
 }
 
