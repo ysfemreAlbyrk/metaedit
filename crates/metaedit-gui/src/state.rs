@@ -183,12 +183,38 @@ impl App {
             dwm_styled: false,
             edit_mode: metaedit_core::EditMode::Auto,
         };
-        // `metaedit-gui <file>` opens the file straight into a tab — also the
-        // hook for a future file-association.
-        if let Some(p) = std::env::args_os().nth(1) {
-            let p = PathBuf::from(p);
-            if p.is_file() {
-                app.open_doc(p);
+        // `metaedit-gui <file>… [--mode edit|compare|structure]` — files open
+        // into tabs; in compare mode the first two positionals preload the
+        // left/right panes. Also the hook for a future file-association.
+        let mut mode = None;
+        let mut files: Vec<PathBuf> = Vec::new();
+        let mut args = std::env::args_os().skip(1);
+        while let Some(a) = args.next() {
+            if a == "--mode" {
+                mode = args.next().map(|v| v.to_string_lossy().to_string());
+            } else {
+                files.push(PathBuf::from(a));
+            }
+        }
+        match mode.as_deref() {
+            Some("compare") => {
+                app.mode = Mode::Compare;
+                if let Some(p) = files.first() {
+                    app.load_compare_side(true, p.clone());
+                }
+                if let Some(p) = files.get(1) {
+                    app.load_compare_side(false, p.clone());
+                }
+            }
+            _ => {
+                if let Some("structure") = mode.as_deref() {
+                    app.mode = Mode::Structure;
+                }
+                for p in files {
+                    if p.is_file() {
+                        app.open_doc(p);
+                    }
+                }
             }
         }
         app

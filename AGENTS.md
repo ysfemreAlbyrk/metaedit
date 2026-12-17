@@ -46,6 +46,16 @@ Two frontends share `metaedit-core`.
 - Borrow pattern: `cmp_rows` takes `&mut Option<CompareSide>` for both
   halves (disjoint fields, so both can be borrowed); UI intents return as
   `CmpAction`s applied to `App` after rendering.
+- egui traps hit for real: `ui.horizontal` children get a `max_rect`
+  truncated ~13px short of the panel height (bar content then centers too
+  high — give bar rows a scoped Ui with the true rect); `ui.vertical_centered`
+  grabs ALL remaining width (compare's arrows column pushed the right pane
+  offscreen — use `allocate_ui_with_layout` for fixed-width centered cells);
+  `Frame::show` inside `right_to_left` collapses to zero size (paint pills
+  manually).
+- `metaedit-gui <file>… [--mode compare|structure]` preloads files/mode —
+  used for doc screenshots. `_shot.ps1` must run DPI-aware or it crops the
+  right third of the window (SetProcessDPIAware is in the script — keep it).
 - Icons come from the `egui-phosphor` crate (Phosphor regular font,
   MIT/Apache) — `ic::` alias (`use egui_phosphor::regular as ic;`), keep it
   pinned at `0.11` for egui 0.33. `install_symbol_font` additionally appends

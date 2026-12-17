@@ -67,6 +67,10 @@ stats…) and leaves content bytes untouched, so the file reports a value it
 doesn't physically hold. `--mode auto` (default) picks per field. One honest
 exception: `file.size` can't be patched — the OS reports the real byte count.
 
+<p align="center">
+  <img src="assets/modes.png" alt="content mode transforms the bytes; patch mode rewrites only the declared value" width="80%">
+</p>
+
 **Editing model.** metaedit edits *in place* whenever it can. When a write
 fails (locked file, unsupported layout) it falls back to writing
 `file.copy1.ext` and tells you which strategy was used. Before every mutation
@@ -88,14 +92,17 @@ and undoing is itself a recorded, undoable change.
 
 ## GUI
 
-`metaedit-gui` — or drop a file onto the window. Three modes from the header:
+`metaedit-gui` — or drop a file onto the window. The chrome is two thin
+bands: an **app bar** (wordmark · centered `Edit | Compare | Structure`
+switcher · window controls) and a **doc bar** (file tabs on the left, the
+active view's controls on the right).
 
 - **Edit** — tabbed multi-file editing. Fields grouped by namespace
   (exif / png / pdf / audio / video / office / epub / archive / pe / font /
   svg / file / image / xmp / fs), per-field copy & "now" buttons, modified
   indicators, collapsible groups, filter, JSON copy/export, image preview
   window, history sidebar with restore. The `auto | content | patch only`
-  segmented control in the toolbar selects how edits are realized (see
+  segmented control in the doc bar selects how edits are realized (see
   *Two edit modes* above).
 - **Compare** — load two files side by side. Unified aligned rows show the
   ordered union of both files' fields; `→`/`←` buttons push a value into the
@@ -106,6 +113,20 @@ and undoing is itself a recorded, undoable change.
   previews, MP3/FLAC/OGG frames, MP4 atoms, EBML elements, ZIP records, PE
   sections, sfnt tables, SVG nodes — including trailing bytes after the
   logical end (where hidden data lives).
+
+<table>
+  <tr>
+    <td><img src="assets/shot-compare.png" alt="Compare mode"></td>
+    <td><img src="assets/shot-structure.png" alt="Structure mode"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Compare — aligned union rows, push either way</sub></td>
+    <td align="center"><sub>Structure — every byte range, annotated</sub></td>
+  </tr>
+</table>
+
+`metaedit-gui <file>…` opens files into tabs; `--mode compare|structure`
+starts straight in that mode (the first two files preload the compare panes).
 
 Shortcuts: `Ctrl+O` open · `Ctrl+S` save · `Ctrl+Z` undo · `Ctrl+W` close tab ·
 `Ctrl(+Shift)+Tab` cycle tabs. Middle-click a tab to close it.
@@ -155,8 +176,10 @@ exif.make?" }`. `metaedit docs` produces a single-file HTML reference
 crates/metaedit-core   engine: detect → providers → engine → history
 crates/metaedit-cli    metaedit binary
 crates/metaedit-gui    metaedit-gui binary (eframe/egui, Phosphor icons)
+                       src: main · theme · state · document · chrome · widgets
+                       views/: shell, topbar, sidebar, edit, compare,
+                       structure, statusbar, drop, shortcuts, preview
 assets/                generated art — cargo run -p metaedit-gui --example gen_assets
-scripts/               dev utilities (screenshot capture)
 ```
 
 ## License

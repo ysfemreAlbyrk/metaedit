@@ -212,6 +212,7 @@ impl Canvas {
 fn glyph(ch: char) -> [u8; 7] {
     match ch {
         'A' => [0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
+        'B' => [0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E],
         'C' => [0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E],
         'D' => [0x1E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1E],
         'E' => [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F],
@@ -219,20 +220,39 @@ fn glyph(ch: char) -> [u8; 7] {
         'G' => [0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0E],
         'H' => [0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
         'I' => [0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E],
+        'J' => [0x07, 0x02, 0x02, 0x02, 0x02, 0x12, 0x0C],
         'K' => [0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11],
         'L' => [0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F],
         'M' => [0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11],
         'N' => [0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11],
         'O' => [0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
         'P' => [0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10],
+        'Q' => [0x0E, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0D],
         'R' => [0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11],
         'S' => [0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E],
         'T' => [0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04],
         'U' => [0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
         'V' => [0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04],
+        'W' => [0x11, 0x11, 0x11, 0x15, 0x15, 0x1B, 0x11],
         'X' => [0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11],
+        'Y' => [0x11, 0x11, 0x0A, 0x04, 0x04, 0x04, 0x04],
+        'Z' => [0x1F, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F],
+        '0' => [0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E],
+        '1' => [0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E],
+        '2' => [0x0E, 0x11, 0x01, 0x06, 0x08, 0x10, 0x1F],
+        '3' => [0x1F, 0x02, 0x04, 0x02, 0x01, 0x11, 0x0E],
+        '4' => [0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02],
+        '5' => [0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E],
+        '6' => [0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E],
+        '7' => [0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08],
+        '8' => [0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E],
+        '9' => [0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C],
         '.' => [0x00, 0x00, 0x00, 0x00, 0x00, 0x06, 0x06],
         '-' => [0x00, 0x00, 0x00, 0x1F, 0x00, 0x00, 0x00],
+        '=' => [0x00, 0x00, 0x1F, 0x00, 0x1F, 0x00, 0x00],
+        '+' => [0x00, 0x04, 0x04, 0x1F, 0x04, 0x04, 0x00],
+        ':' => [0x00, 0x06, 0x06, 0x00, 0x06, 0x06, 0x00],
+        '/' => [0x01, 0x01, 0x02, 0x04, 0x08, 0x10, 0x10],
         _ => [0; 7],
     }
 }
@@ -308,32 +328,132 @@ fn make_banner() -> Vec<u8> {
     x += draw_text(&mut cv, "META", x, y, 16, ACCENT);
     draw_text(&mut cv, "EDIT", x, y, 16, TEXT);
     draw_text(&mut cv, "UNIVERSAL METADATA EDITOR", 484, 360, 5, TEXT_DIM);
-    // field chips — the namespaces
+    // field chips — representative namespaces, two rows
     let chips: &[(&str, [u8; 3])] = &[
         ("EXIF", ACCENT),
         ("PNG", VIOLET),
         ("PDF", ACCENT_WARM),
         ("XMP", [240, 160, 190]),
-        ("FILE", [150, 175, 140]),
-        ("FS", [140, 170, 210]),
+        ("AUDIO", [120, 200, 160]),
+        ("VIDEO", [140, 170, 210]),
+        ("OFFICE", [210, 150, 120]),
+        ("EPUB", [190, 170, 120]),
+        ("SVG", [150, 200, 200]),
+        ("FONT", [170, 150, 210]),
     ];
-    let mut cx = 484i32;
-    for (name, col) in chips {
-        let tw = name.len() as i32 * 6 * 4 - 4;
-        // chip box
-        for yy in -6..(7 * 4 + 6) {
-            for xx in -8..(tw + 8) {
-                let on_edge = yy == -6 || yy == 7 * 4 + 5 || xx == -8 || xx == tw + 7;
-                if on_edge {
-                    cv.blend(cx + xx, 460 + yy, *col, 0.9);
-                } else {
-                    cv.blend(cx + xx, 460 + yy, BG_PANEL, 0.85);
+    let mut cy = 448i32;
+    for row in chips.chunks(5) {
+        let mut cx = 484i32;
+        for (name, col) in row {
+            let tw = name.len() as i32 * 6 * 4 - 4;
+            // chip box
+            for yy in -6..(7 * 4 + 6) {
+                for xx in -8..(tw + 8) {
+                    let on_edge = yy == -6 || yy == 7 * 4 + 5 || xx == -8 || xx == tw + 7;
+                    if on_edge {
+                        cv.blend(cx + xx, cy + yy, *col, 0.9);
+                    } else {
+                        cv.blend(cx + xx, cy + yy, BG_PANEL, 0.85);
+                    }
                 }
             }
+            draw_text(&mut cv, name, cx, cy, 4, *col);
+            cx += tw + 52;
         }
-        draw_text(&mut cv, name, cx, 460, 4, *col);
-        cx += tw + 56;
+        cy += 58;
     }
+    cv.px
+}
+
+/// Rounded rectangle — border via SDF, filled interior.
+fn round_rect(
+    cv: &mut Canvas,
+    (x, y, w, h): (i32, i32, i32, i32),
+    r: i32,
+    fill: [u8; 3],
+    edge: [u8; 3],
+) {
+    let (cx, cy) = (x as f32 + w as f32 / 2.0, y as f32 + h as f32 / 2.0);
+    let (hw, hh) = (w as f32 / 2.0 - r as f32, h as f32 / 2.0 - r as f32);
+    for yy in 0..h {
+        for xx in 0..w {
+            let (fx, fy) = (x as f32 + xx as f32 + 0.5, y as f32 + yy as f32 + 0.5);
+            let (qx, qy) = ((fx - cx).abs() - hw, (fy - cy).abs() - hh);
+            let d = qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - r as f32;
+            if d <= -1.0 {
+                cv.blend(x + xx, y + yy, fill, 0.92);
+            } else if d <= 1.0 {
+                cv.blend(x + xx, y + yy, edge, 1.0 - d.abs());
+            }
+        }
+    }
+}
+
+/// Right-pointing arrow: shaft + filled head.
+fn arrow_right(cv: &mut Canvas, x0: i32, x1: i32, cy: i32, col: [u8; 3]) {
+    for y in cy - 3..=cy + 3 {
+        for x in x0..(x1 - 14) {
+            cv.blend(x, y, col, 1.0);
+        }
+    }
+    // triangle head: column i spans a shrinking half-height
+    for i in 0..14 {
+        let half = 10 - i * 10 / 14;
+        for y in cy - half..=cy + half {
+            cv.blend(x1 - 14 + i, y, col, 1.0);
+        }
+    }
+}
+
+/// "Two edit modes" explainer card — same command, two outcomes.
+fn make_modes() -> Vec<u8> {
+    let (w, h) = (1280usize, 500usize);
+    let mut cv = Canvas::new(w, h, BG_DEEP);
+    // same vertical lift + grid as the banner
+    for y in 0..h {
+        let t = y as f32 / h as f32;
+        for x in 0..w {
+            let i = (y * w + x) * 4;
+            cv.px[i] = (cv.px[i] as f32 * (1.0 - t) + (BG_DEEP[0] as f32 + 10.0 * t)) as u8;
+            cv.px[i + 1] = (cv.px[i + 1] as f32 * (1.0 - t) + (BG_DEEP[1] as f32 + 12.0 * t)) as u8;
+            cv.px[i + 2] = (cv.px[i + 2] as f32 * (1.0 - t) + (BG_DEEP[2] as f32 + 16.0 * t)) as u8;
+        }
+    }
+    for gx in (0..w).step_by(80) {
+        for y in 0..h {
+            cv.blend(gx as i32, y as i32, EDGE, 0.35);
+        }
+    }
+    for gy in (0..h).step_by(80) {
+        for x in 0..w {
+            cv.blend(x as i32, gy as i32, EDGE, 0.35);
+        }
+    }
+
+    // command line, dim — the shared premise
+    draw_text(&mut cv, "METAEDIT SET F.PNG -S IMAGE.WIDTH=2048", 70, 56, 5, TEXT_DIM);
+
+    // lane 1 — content: real transform (teal)
+    let y = 130;
+    round_rect(&mut cv, (70, y, 290, 110), 14, BG_PANEL, EDGE);
+    draw_text(&mut cv, "F.PNG", 100, y + 24, 5, TEXT);
+    draw_text(&mut cv, "640X400", 100, y + 62, 4, TEXT_DIM);
+    draw_text(&mut cv, "CONTENT", 402, y - 34, 4, ACCENT);
+    arrow_right(&mut cv, 400, 520, y + 55, ACCENT);
+    round_rect(&mut cv, (560, y, 650, 110), 14, BG_PANEL, ACCENT);
+    draw_text(&mut cv, "REAL RESIZE", 590, y + 24, 5, ACCENT);
+    draw_text(&mut cv, "2048X1280 PIXELS ON DISK", 590, y + 62, 4, TEXT_DIM);
+
+    // lane 2 — patch: declaration only (amber)
+    let y = 320;
+    round_rect(&mut cv, (70, y, 290, 110), 14, BG_PANEL, EDGE);
+    draw_text(&mut cv, "F.PNG", 100, y + 24, 5, TEXT);
+    draw_text(&mut cv, "640X400", 100, y + 62, 4, TEXT_DIM);
+    draw_text(&mut cv, "PATCH", 402, y - 34, 4, ACCENT_WARM);
+    arrow_right(&mut cv, 400, 520, y + 55, ACCENT_WARM);
+    round_rect(&mut cv, (560, y, 650, 110), 14, BG_PANEL, ACCENT_WARM);
+    draw_text(&mut cv, "IHDR SAYS 2048", 590, y + 24, 5, ACCENT_WARM);
+    draw_text(&mut cv, "PIXELS UNTOUCHED", 590, y + 62, 4, TEXT_DIM);
     cv.px
 }
 
@@ -373,6 +493,11 @@ fn main() {
     fs::write(
         dir.join("banner.png"),
         png_encode(1280, 640, &make_banner(), &[]),
+    )
+    .unwrap();
+    fs::write(
+        dir.join("modes.png"),
+        png_encode(1280, 500, &make_modes(), &[]),
     )
     .unwrap();
 

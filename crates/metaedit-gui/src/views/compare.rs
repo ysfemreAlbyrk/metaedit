@@ -353,10 +353,13 @@ pub(crate) fn cmp_rows(
                     });
                     ui.add_space(6.0);
                     cmp_value_cell(ui, left.as_mut(), lf.as_ref(), val_w);
-                    // center column: transfer arrows + diff marker
-                    ui.vertical_centered(|ui| {
-                        ui.set_min_width(arrows_w);
-                        ui.horizontal(|ui| {
+                    // center column: transfer arrows + diff marker — fixed
+                    // alloc; vertical_centered would grab all remaining width
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(arrows_w, 30.0),
+                        Layout::top_down(Align::Center),
+                        |ui| {
+                            ui.horizontal(|ui| {
                             let can_lr =
                                 rf.as_ref().map(|g| g.writable).unwrap_or(false) && !shown_l.is_empty();
                             if ui
@@ -399,8 +402,9 @@ pub(crate) fn cmp_rows(
                                     l.edits.insert(key.clone(), shown_r.clone());
                                 }
                             }
-                        });
-                    });
+                            });
+                        },
+                    );
                     cmp_value_cell(ui, right.as_mut(), rf.as_ref(), val_w);
                     ui.add_space(6.0);
                     // right label + key
