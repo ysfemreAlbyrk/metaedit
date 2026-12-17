@@ -79,7 +79,7 @@ pub(crate) fn structure_view(ui: &mut egui::Ui, app: &mut App) {
             }
             ui.add_space(4.0);
             ui.label(
-                RichText::new("red = bad CRC · dim = ancillary/optional · violet = unknown type")
+                RichText::new("widths log-scaled · red = bad CRC · dim = ancillary/optional · violet = unknown type")
                     .size(10.5)
                     .color(theme::EDGE),
             );
@@ -208,8 +208,9 @@ fn seg_color(s: &Segment) -> egui::Color32 {
 }
 
 /// Proportional byte map — one band where each segment's width is its share
-/// of the file. Gaps between catalogued segments stay dark; trailing bytes
-/// get a warm cap. Hover a segment for offset/length.
+/// of the file. Widths are LOG-scaled (ln(len+1) shares) so an 8-byte
+/// signature next to a 1 MB IDAT stays a visible, hoverable block instead
+/// of a sub-pixel sliver. Hover a segment for real offset/length.
 fn byte_map(ui: &mut egui::Ui, rep: &StructureReport) {
     const BAR_H: f32 = 30.0;
     let w = ui.available_width();
@@ -225,16 +226,19 @@ fn byte_map(ui: &mut egui::Ui, rep: &StructureReport) {
         egui::StrokeKind::Inside,
     );
     let inner = bar.shrink(1.5);
-    let total = (rep.size_bytes.max(1)) as f64;
-    let x_of = |off: u64| inner.min.x + (off as f64 / total) as f32 * inner.width();
+
+    let weight = |len: u64| (len as f64 + 1.0).ln();
+    let total_w: f64 = rep.segments.iter().map(|s| weight(s.length)).sum::<f64>()
+        + weight(rep.trailing_bytes);
+    let px_per_w = inner.width() as f64 / total_w.max(f64::EPSILON);
 
     let clip = ui.painter().with_clip_rect(inner);
+    let mut x = inner.min.x;
     for (i, s) in rep.segments.iter().enumerate() {
-        let x0 = x_of(s.offset);
-        let x1 = x_of(s.offset.saturating_add(s.length));
+        let sw = (weight(s.length) * px_per_w).max(1.5) as f32;
         let seg = Rect::from_min_max(
-            pos2(x0.max(inner.min.x), inner.min.y),
-            pos2(x1.max(x0 + 1.5).min(inner.max.x), inner.max.y),
+            pos2(x.min(inner.max.x - 1.0), inner.min.y),
+            pos2((x + sw).min(inner.max.x), inner.max.y),
         );
         let color = seg_color(s);
         clip.rect_filled(seg, CornerRadius::ZERO, color.gamma_multiply(0.30));
@@ -248,25 +252,21 @@ fn byte_map(ui: &mut egui::Ui, rep: &StructureReport) {
                 color,
             );
         }
-        ui.interact(
-            seg,
-            ui.id().with(("struct-seg", i)),
-            Sense::hover(),
-        )
-        .on_hover_text(format!(
-            "{} @ {:#08x} — {} bytes\n{}",
-            s.kind,
-            s.offset,
-            s.length,
-            s.description
-        ));
+        ui.interact(seg, ui.id().with(("struct-seg", i)), Sense::hover())
+            .on_hover_text(format!(
+                "{} @ {:#08x} — {} bytes\n{}",
+                s.kind, s.offset, s.length, s.description
+            ));
+        x += sw;
     }
 
-    // bytes past the logical end — warm hatched cap
+    // bytes past the logical end — warm hatched cap at the tail
     if rep.trailing_bytes > 0 {
-        let start = rep.size_bytes.saturating_sub(rep.trailing_bytes);
-        let x0 = x_of(start).min(inner.max.x - 2.0);
-        let cap = Rect::from_min_max(pos2(x0, inner.min.y), inner.max);
+        let cw = (weight(rep.trailing_bytes) * px_per_w).max(6.0) as f32;
+        let cap = Rect::from_min_max(
+            pos2((inner.max.x - cw).max(inner.min.x), inner.min.y),
+            inner.max,
+        );
         clip.rect_filled(cap, CornerRadius::ZERO, theme::ACCENT_WARM.gamma_multiply(0.25));
         clip.vline(cap.min.x, cap.y_range(), Stroke::new(1.0, theme::ACCENT_WARM));
         if cap.width() > 46.0 {

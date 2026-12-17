@@ -202,7 +202,8 @@ pub fn segments(bytes: &[u8], r: &mut StructureReport) {
     // Section table -------------------------------------------------------------
     let table = opt + opt_size;
     let mut max_end = table.max(pe_off + 24);
-    let mut raw_ranges: Vec<(usize, usize, String)> = Vec::new();
+    // (raw_start, raw_end, name, executable) — also emitted as body segments
+    let mut raw_ranges: Vec<(usize, usize, String, bool)> = Vec::new();
     for i in 0..num_sections {
         let off = table + i * 40;
         if off + 40 > bytes.len() {
@@ -247,7 +248,12 @@ pub fn segments(bytes: &[u8], r: &mut StructureReport) {
                 ));
                 max_end = max_end.max(bytes.len());
             } else {
-                raw_ranges.push((raw_ptr, raw_ptr + raw_size, name.clone()));
+                raw_ranges.push((
+                    raw_ptr,
+                    raw_ptr + raw_size,
+                    name.clone(),
+                    chars & SCN_MEM_EXECUTE != 0,
+                ));
                 max_end = max_end.max(raw_ptr + raw_size);
             }
         }
@@ -263,10 +269,22 @@ pub fn segments(bytes: &[u8], r: &mut StructureReport) {
             preview: None,
         });
     }
+    // Section bodies — one segment per raw data range, so the byte map
+    // reflects real coverage instead of only the header table.
+    let mut bodies = raw_ranges.clone();
+    bodies.sort_by_key(|(start, _, _, _)| *start);
+    for (start, end, name, exec) in &bodies {
+        r.segments.push(seg(
+            *start as u64,
+            (end - start) as u64,
+            name,
+            format!("{name} section body: {} B raw{}", end - start, if *exec { " [X]" } else { "" }),
+            *exec,
+        ));
+    }
+
     // Overlapping raw ranges — a classic sign of a hand-crafted/packed file.
-    let mut sorted = raw_ranges.clone();
-    sorted.sort_by_key(|(start, _, _)| *start);
-    for w in sorted.windows(2) {
+    for w in bodies.windows(2) {
         if w[0].1 > w[1].0 {
             r.warnings.push(format!(
                 "sections {} and {} have overlapping raw data",

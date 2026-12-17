@@ -260,7 +260,7 @@ fn recent_icon(path: &std::path::Path) -> &'static str {
         "zip" | "rar" | "7z" => ic::ARCHIVE,
         "ttf" | "otf" | "ttc" => ic::TEXT_T,
         "svg" => ic::VECTOR_TWO,
-        "exe" | "dll" => ic::BINARY,
+        "exe" | "dll" => ic::APP_WINDOW,
         _ => ic::FILE,
     }
 }
@@ -343,7 +343,12 @@ fn empty_state(ui: &mut egui::Ui, app: &mut App) {
         const CARD_H: f32 = 50.0;
         let mut open: Option<std::path::PathBuf> = None;
         for row in app.recent.iter().take(6).collect::<Vec<_>>().chunks(3) {
+            // center the row — a ui.horizontal inside vertical_centered
+            // spans the full width, so pad the left edge manually
+            let row_w = row.len() as f32 * CARD_W + (row.len() - 1) as f32 * 10.0;
+            let pad = ((ui.available_width() - row_w) * 0.5).max(0.0);
             ui.horizontal(|ui| {
+                ui.add_space(pad);
                 ui.spacing_mut().item_spacing.x = 10.0;
                 for p in row {
                     let (rect, _) =

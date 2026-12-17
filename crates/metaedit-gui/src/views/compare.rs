@@ -25,7 +25,14 @@ pub(crate) enum CmpAction {
 }
 
 pub(crate) fn compare_view(ui: &mut egui::Ui, app: &mut App) {
+    // First visit with a document open — seed the left side from the tab.
     let mut actions: Vec<CmpAction> = Vec::new();
+    if !app.cmp_seeded && app.cmp_left.is_none() {
+        if let Some(path) = app.active_doc().map(|d| d.path.clone()) {
+            app.load_compare_side(true, path);
+        }
+        app.cmp_seeded = true;
+    }
     ui.horizontal(|ui| {
         ui.label(
             RichText::new("COMPARE")
@@ -378,11 +385,18 @@ pub(crate) fn cmp_rows(
                             .monospace(),
                     );
                 }
-                let mark_diff =
-                    lf.is_some() && rf.is_some() && !shown_l.is_empty() && !shown_r.is_empty()
-                        && shown_l != shown_r;
+                let row_differs = shown_l != shown_r;
 
-                ui.horizontal(|ui| {
+                Frame::new()
+                    .fill(if row_differs {
+                        theme::ACCENT_WARM.gamma_multiply(0.07)
+                    } else {
+                        egui::Color32::TRANSPARENT
+                    })
+                    .corner_radius(CornerRadius::same(4))
+                    .inner_margin(egui::Margin::symmetric(6, 3))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
                     // left label + key — dimmed when the field is absent here
                     let (lt, lk) = match lf {
                         Some(f) => (f.label.clone(), f.key.clone()),
@@ -430,14 +444,6 @@ pub(crate) fn cmp_rows(
                                     r.edits.insert(key.to_string(), shown_l.clone());
                                 }
                             }
-                            if mark_diff {
-                                ui.label(
-                                    RichText::new(ic::NOT_EQUALS)
-                                        .size(11.0)
-                                        .color(theme::ACCENT_WARM),
-                                )
-                                .on_hover_text("values differ between the two files");
-                            }
                             let can_rl =
                                 lf.as_ref().map(|g| g.writable).unwrap_or(false) && !shown_r.is_empty();
                             if ui
@@ -481,7 +487,8 @@ pub(crate) fn cmp_rows(
                             );
                         }
                     });
-                });
+                        });
+                    });
                 ui.add_space(2.0);
                 ui.separator();
                 ui.add_space(2.0);

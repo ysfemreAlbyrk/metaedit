@@ -217,13 +217,25 @@ fn pe_versioninfo_strings_when_present() {
 }
 
 #[test]
-fn pe_edits_are_rejected() {
+fn pe_edits_on_versionless_exe() {
     let dir = workdir("pe-apply");
     let file = dir.join("app.exe");
     std::fs::write(&file, pe_bytes(b"")).unwrap();
 
-    // Engine-level: schema marks pe.* non-writable → FieldNotWritable.
+    // pe.image_type stays read-only in the schema → FieldNotWritable.
     let err = apply_edits(
+        &file,
+        &[FieldEdit {
+            key: "pe.image_type".into(),
+            value: Some("dll".into()),
+        }],
+        &EditOptions::default(),
+    )
+    .unwrap_err();
+    assert_eq!(err.code, metaedit_core::ErrorCode::FieldNotWritable);
+
+    // Writable pe.* on an exe without VERSIONINFO → per-field Failed, not Err.
+    let report = apply_edits(
         &file,
         &[FieldEdit {
             key: "pe.company_name".into(),
@@ -231,11 +243,16 @@ fn pe_edits_are_rejected() {
         }],
         &EditOptions::default(),
     )
-    .unwrap_err();
-    assert_eq!(err.code, metaedit_core::ErrorCode::FieldNotWritable);
-    assert!(err.message.contains("read-only"));
+    .unwrap();
+    assert_eq!(report.outcomes.len(), 1);
+    assert_eq!(report.outcomes[0].status, FieldStatus::Failed);
+    assert!(report.outcomes[0]
+        .message
+        .as_deref()
+        .unwrap_or("")
+        .contains("no VERSIONINFO resource"));
 
-    // Provider-level guard (bypassing the engine) fails per-field too.
+    // Provider-level (bypassing the engine) fails per-field too.
     let (bytes, outcomes) = metaedit_core::providers::pe::apply(
         &std::fs::read(&file).unwrap(),
         &[FieldEdit {
@@ -246,11 +263,6 @@ fn pe_edits_are_rejected() {
     .unwrap();
     assert_eq!(outcomes.len(), 1);
     assert_eq!(outcomes[0].status, FieldStatus::Failed);
-    assert!(outcomes[0]
-        .message
-        .as_deref()
-        .unwrap_or("")
-        .contains("read-only"));
     assert_eq!(bytes, std::fs::read(&file).unwrap());
 }
 

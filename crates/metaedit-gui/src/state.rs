@@ -101,6 +101,9 @@ pub(crate) struct App {
     pub(crate) edit_mode: metaedit_core::EditMode,
     /// compare shows only rows whose two sides differ
     pub(crate) cmp_only_diff: bool,
+    /// the open tab's file was auto-loaded into compare's left side —
+    /// one-time convenience, so a deliberate close doesn't reseed
+    pub(crate) cmp_seeded: bool,
 }
 
 pub(crate) fn recent_store_path() -> PathBuf {
@@ -187,6 +190,7 @@ impl App {
             dwm_styled: false,
             edit_mode: metaedit_core::EditMode::Auto,
             cmp_only_diff: false,
+            cmp_seeded: false,
         };
         // `metaedit-gui <file>… [--mode edit|compare|structure]` — files open
         // into tabs; in compare mode the first two positionals preload the

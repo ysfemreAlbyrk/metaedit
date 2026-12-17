@@ -84,20 +84,26 @@ pub(crate) fn title_bar(app: &mut App, ctx: &egui::Context) {
                 ui.label(
                     RichText::new("edit").size(14.0).color(theme::ACCENT).strong(),
                 );
-                // version capsule
-                Frame::new()
-                    .fill(theme::BG_PANEL)
-                    .stroke(Stroke::new(1.0, theme::EDGE))
-                    .corner_radius(CornerRadius::same(7))
-                    .inner_margin(egui::Margin::symmetric(6, 1))
-                    .show(ui, |ui| {
-                        ui.label(
-                            RichText::new(concat!("v", env!("CARGO_PKG_VERSION")))
-                                .size(9.5)
-                                .color(theme::TEXT_DIM)
-                                .monospace(),
-                        );
-                    });
+                // version capsule — hand-painted fixed rect; Frame::show
+                // would stretch to the row's full height
+                let ver = concat!("v", env!("CARGO_PKG_VERSION"));
+                let font = egui::FontId::monospace(9.5);
+                let g = ui
+                    .painter()
+                    .layout_no_wrap(ver.to_string(), font.clone(), theme::TEXT_DIM);
+                let (cap, _) = ui.allocate_exact_size(
+                    g.size() + egui::vec2(12.0, 5.0),
+                    egui::Sense::hover(),
+                );
+                let p = ui.painter();
+                p.rect_filled(cap, CornerRadius::same(7), theme::BG_PANEL);
+                p.rect_stroke(
+                    cap,
+                    CornerRadius::same(7),
+                    Stroke::new(1.0, theme::EDGE),
+                    egui::StrokeKind::Inside,
+                );
+                p.galley(cap.center() - g.size() * 0.5, g, theme::TEXT_DIM);
 
                 // centered mode switcher — the measured width is persisted so
                 // the pill is exactly centered (one-frame convergence)
