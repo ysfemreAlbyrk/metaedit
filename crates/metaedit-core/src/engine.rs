@@ -214,18 +214,31 @@ pub fn apply_edits(path: &Path, edits: &[FieldEdit], opts: &EditOptions) -> Resu
         .iter()
         .cloned()
         .partition(|e| e.key.starts_with("fs."));
-    let (file_ops, embedded): (Vec<FieldEdit>, Vec<FieldEdit>) = rest
-        .into_iter()
-        .partition(|e| e.key.starts_with("file."));
+    let (file_ops, embedded): (Vec<FieldEdit>, Vec<FieldEdit>) =
+        rest.into_iter().partition(|e| {
+            e.key.starts_with("file.")
+                && !matches!(e.key.as_str(), "file.mime_type" | "file.type")
+        });
 
     let mut outcomes: Vec<FieldOutcome> = Vec::new();
     let mut new_bytes: Option<Vec<u8>> = None;
+    let mut file_ops = file_ops;
 
     if !embedded.is_empty() {
         let bytes = std::fs::read(path).map_err(|e| MetaError::io(e, path))?;
-        let (b, o) = providers::apply_embedded(kind, &bytes, &embedded)?;
+        let (b, o, new_kind) = providers::apply_embedded(kind, &bytes, &embedded)?;
         outcomes.extend(o);
         new_bytes = Some(b);
+        // A transcode changes what the file *is* — rename the extension to
+        // match unless the user already picked one.
+        if let Some(nk) = new_kind {
+            if !file_ops.iter().any(|e| e.key == "file.extension" || e.key == "file.name") {
+                file_ops.push(FieldEdit {
+                    key: "file.extension".into(),
+                    value: Some(crate::providers::fileinfo::canonical_extension(nk).into()),
+                });
+            }
+        }
     }
 
     if opts.dry_run {

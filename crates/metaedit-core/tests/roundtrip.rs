@@ -404,18 +404,21 @@ fn computed_fields_are_read_only() {
     let file = dir.join("photo.jpg");
     std::fs::write(&file, jpeg_bytes()).unwrap();
 
+    // a key that doesn't exist at all → hard error with suggestion
     let err = apply_edits(
         &file,
-        &[FieldEdit { key: "file.mime_type".into(), value: Some("text/plain".into()) }],
+        &[FieldEdit { key: "file.mime_typ".into(), value: Some("x".into()) }],
         &EditOptions::default(),
     )
     .unwrap_err();
-    assert_eq!(err.code, metaedit_core::ErrorCode::FieldNotWritable);
-    assert!(err.message.contains("read-only"));
+    assert_eq!(err.code, metaedit_core::ErrorCode::UnknownField);
 
+    // a computed-with-no-write-semantics field → FieldNotWritable
+    let pdf = dir.join("doc.pdf");
+    std::fs::write(&pdf, pdf_bytes()).unwrap();
     let err = apply_edits(
-        &file,
-        &[FieldEdit { key: "image.megapixels".into(), value: Some("99".into()) }],
+        &pdf,
+        &[FieldEdit { key: "pdf.page_count".into(), value: Some("99".into()) }],
         &EditOptions::default(),
     )
     .unwrap_err();
@@ -551,6 +554,205 @@ fn xmp_packet_png_and_pdf() {
     let report = set(&pdf, vec![FieldEdit { key: "xmp.packet".into(), value: None }]);
     assert!(report.ok());
     assert_eq!(field(&inspect(&pdf).unwrap(), "xmp.packet"), None);
+}
+
+#[test]
+fn image_structural_transforms() {
+    let dir = workdir("transforms");
+    let file = dir.join("tiny.png");
+    std::fs::write(&file, png_bytes()).unwrap(); // 1x1 RGBA8
+
+    // color type + bit depth: RGBA8 → grayscale 16-bit
+    let report = set(
+        &file,
+        vec![
+            FieldEdit { key: "image.color_type".into(), value: Some("grayscale".into()) },
+            FieldEdit { key: "image.bit_depth".into(), value: Some("16".into()) },
+        ],
+    );
+    assert!(report.ok(), "outcomes: {:?}", report.outcomes);
+    let insp = inspect(&file).unwrap();
+    assert_eq!(field(&insp, "image.color_type"), Some("Grayscale"));
+    assert_eq!(field(&insp, "image.bit_depth"), Some("16"));
+
+    // megapixels resizes keeping the aspect
+    let report = set(
+        &file,
+        vec![FieldEdit { key: "image.megapixels".into(), value: Some("0.000004".into()) }],
+    );
+    assert!(report.ok(), "outcomes: {:?}", report.outcomes);
+    let insp = inspect(&file).unwrap();
+    assert_eq!(field(&insp, "image.width"), Some("2"));
+    assert_eq!(field(&insp, "image.height"), Some("2"));
+
+    // PNG compression level
+    let report = set(
+        &file,
+        vec![FieldEdit { key: "image.compression".into(), value: Some("best".into()) }],
+    );
+    assert!(report.ok(), "outcomes: {:?}", report.outcomes);
+
+    // PNG interlace can't be encoded → honest failure, not a crash
+    let report = set(
+        &file,
+        vec![FieldEdit { key: "image.interlace".into(), value: Some("Adam7".into()) }],
+    );
+    assert!(report
+        .outcomes
+        .iter()
+        .any(|o| o.key == "image.interlace" && o.status == FieldStatus::Failed));
+}
+
+#[test]
+fn jpeg_progressive_and_quality() {
+    let dir = workdir("jpgxforms");
+    let file = dir.join("photo.jpg");
+    std::fs::write(&file, jpeg_bytes_real()).unwrap();
+
+    let report = set(
+        &file,
+        vec![
+            FieldEdit { key: "image.interlace".into(), value: Some("progressive".into()) },
+            FieldEdit { key: "image.compression".into(), value: Some("80".into()) },
+        ],
+    );
+    assert!(report.ok(), "outcomes: {:?}", report.outcomes);
+    let insp = inspect(&file).unwrap();
+    assert_eq!(field(&insp, "image.interlace"), Some("Progressive"));
+    assert_eq!(field(&insp, "image.compression"), Some("JPEG (progressive)"));
+}
+
+#[test]
+fn pdf_version_header_edit() {
+    let dir = workdir("pdfver");
+    let file = dir.join("doc.pdf");
+    std::fs::write(&file, pdf_bytes()).unwrap();
+
+    let insp = inspect(&file).unwrap();
+    let old_version = field(&insp, "pdf.version").map(str::to_string);
+    assert!(old_version.is_some());
+
+    let report = set(
+        &file,
+        vec![FieldEdit { key: "pdf.version".into(), value: Some("1.4".into()) }],
+    );
+    assert!(report.ok(), "outcomes: {:?}", report.outcomes);
+
+    let insp = inspect(&file).unwrap();
+    assert_eq!(field(&insp, "pdf.version"), Some("1.4"));
+    // the on-disk header literally changed
+    let bytes = std::fs::read(&file).unwrap();
+    assert!(bytes.starts_with(b"%PDF-1.4"), "header: {:?}", &bytes[..8]);
+
+    // bogus versions fail cleanly
+    let report = set(
+        &file,
+        vec![FieldEdit { key: "pdf.version".into(), value: Some("9.9".into()) }],
+    );
+    assert!(!report.ok());
+    assert_eq!(report.outcomes[0].status, FieldStatus::Failed);
+}
+
+#[test]
+fn gif_interlace_flag() {
+    let dir = workdir("gifinter");
+    // build a real decodable 2x2 GIF
+    let mut buf = Vec::new();
+    {
+        let mut enc = gif::Encoder::new(&mut buf, 2, 2, &[]).unwrap();
+        let mut rgba = vec![255u8; 2 * 2 * 4];
+        let frame = gif::Frame::from_rgba_speed(2, 2, &mut rgba, 10);
+        enc.write_frame(&frame).unwrap();
+    }
+    let file = dir.join("anim.gif");
+    std::fs::write(&file, &buf).unwrap();
+
+    let insp = inspect(&file).unwrap();
+    assert_eq!(field(&insp, "image.interlace"), Some("Non-Interlaced"));
+
+    let report = set(
+        &file,
+        vec![FieldEdit { key: "image.interlace".into(), value: Some("interlaced".into()) }],
+    );
+    assert!(report.ok(), "outcomes: {:?}", report.outcomes);
+    let insp = inspect(&file).unwrap();
+    assert_eq!(field(&insp, "image.interlace"), Some("Interlaced"));
+}
+
+#[test]
+fn mime_type_transcodes_and_renames() {
+    let dir = workdir("transcode");
+    let file = dir.join("pic.png");
+    std::fs::write(&file, png_bytes()).unwrap();
+
+    let report = set(
+        &file,
+        vec![FieldEdit { key: "file.mime_type".into(), value: Some("image/jpeg".into()) }],
+    );
+    let renamed = dir.join("pic.jpg");
+    assert_eq!(report.output_path, renamed);
+    assert!(report.ok(), "outcomes: {:?}", report.outcomes);
+    assert!(renamed.exists());
+
+    // the transcode really happened — magic bytes now say JPEG
+    let insp = inspect(&renamed).unwrap();
+    assert_eq!(field(&insp, "file.type"), Some("JPEG"));
+    assert_eq!(field(&insp, "file.mime_type"), Some("image/jpeg"));
+
+    // non-image target fails cleanly
+    let report = set(
+        &renamed,
+        vec![FieldEdit { key: "file.mime_type".into(), value: Some("application/pdf".into()) }],
+    );
+    assert!(report
+        .outcomes
+        .iter()
+        .any(|o| o.key == "file.mime_type" && o.status == FieldStatus::Failed));
+}
+
+/// A real decodable JPEG (4x4) produced via jpeg-encoder.
+fn jpeg_bytes_real() -> Vec<u8> {
+    let mut buf = Vec::new();
+    let enc = jpeg_encoder::Encoder::new(&mut buf, 90);
+    let data = vec![128u8; 4 * 4 * 3];
+    enc.encode(&data, 4, 4, jpeg_encoder::ColorType::Rgb).unwrap();
+    buf
+}
+
+#[test]
+fn file_permissions_and_size_alias() {
+    let dir = workdir("permssize");
+    let file = dir.join("blob.bin");
+    std::fs::write(&file, b"0123456789").unwrap();
+
+    // human-readable size alias
+    let report = set(
+        &file,
+        vec![FieldEdit { key: "file.size".into(), value: Some("4 KB".into()) }],
+    );
+    assert!(report.ok(), "outcomes: {:?}", report.outcomes);
+    assert_eq!(std::fs::metadata(&file).unwrap().len(), 4096);
+
+    // Windows attribute flags
+    let report = set(
+        &file,
+        vec![FieldEdit { key: "file.permissions".into(), value: Some("+hidden".into()) }],
+    );
+    #[cfg(windows)]
+    {
+        assert!(report.ok(), "outcomes: {:?}", report.outcomes);
+        let insp = inspect(&file).unwrap();
+        assert!(field(&insp, "file.permissions").unwrap().contains("hidden"));
+        let report = set(
+            &file,
+            vec![FieldEdit { key: "file.permissions".into(), value: Some("-hidden".into()) }],
+        );
+        assert!(report.ok());
+        let insp = inspect(&file).unwrap();
+        assert!(!field(&insp, "file.permissions").unwrap().contains("hidden"));
+    }
+    #[cfg(not(windows))]
+    let _ = report;
 }
 
 #[test]

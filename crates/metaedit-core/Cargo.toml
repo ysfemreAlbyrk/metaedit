@@ -27,6 +27,8 @@ mp4ameta = "0.13.0"
 pelite = "0.10.0"
 quick-xml = "0.42.0"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp", "gif", "tiff"] }
+jpeg-encoder = "0.7.1"
+gif = "0.14.2"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.60", features = [
@@ -34,4 +36,5 @@ windows-sys = { version = "0.60", features = [
     "Win32_Storage_FileSystem",
     "Win32_System_Time",
     "Win32_Security",
+    "Win32_System_SystemServices",
 ] }

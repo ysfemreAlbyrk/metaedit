@@ -56,7 +56,9 @@ fn human_size(bytes: u64) -> String {
     }
 }
 
-fn canonical_extension(kind: FileKind) -> &'static str {
+/// Canonical file extension for a kind — the engine uses it to rename
+/// after a format transcode.
+pub fn canonical_extension(kind: FileKind) -> &'static str {
     match kind {
         FileKind::Jpeg => "jpg",
         FileKind::Png => "png",
@@ -154,6 +156,12 @@ fn mime_for_zip_kind(ext: &str) -> &'static str {
         "apk" => "application/vnd.android.package-archive",
         _ => "application/zip",
     }
+}
+
+/// Human-readable attribute string — reused by sysops for `old` values.
+#[cfg(windows)]
+pub fn permissions_string_pub(md: &std::fs::Metadata) -> String {
+    permissions_string(md)
 }
 
 #[cfg(windows)]
@@ -587,7 +595,8 @@ pub fn read(path: &Path, kind: FileKind) -> Vec<MetaField> {
 }
 
 // ---------------------------------------------------------------------------
-// image.* transforms — pixel resize via decode → resize → re-encode.
+// image.* transforms — decode → resize/color/bit-depth convert → re-encode.
+// Plus file.mime_type / file.type: full format transcode.
 // ---------------------------------------------------------------------------
 
 use crate::error::{ErrorCode, MetaError};
@@ -605,16 +614,295 @@ fn image_format(kind: FileKind) -> Option<image::ImageFormat> {
     })
 }
 
-/// Re-encode the image with new pixel dimensions. One dimension keeps the
-/// aspect ratio; both force an exact size. This is a pixel-level rewrite —
-/// the re-encode is lossy for JPEG/WebP and drops embedded metadata.
-pub fn resize_image(
+/// Kinds that carry pixel data we can decode/re-encode.
+fn is_pixel_kind(kind: FileKind) -> bool {
+    matches!(
+        kind,
+        FileKind::Jpeg | FileKind::Png | FileKind::WebP | FileKind::Gif | FileKind::Tiff
+    )
+}
+
+/// Target color layout requested via image.color_type.
+#[derive(Clone, Copy, PartialEq)]
+enum ColorTarget {
+    Gray,
+    GrayAlpha,
+    Rgb,
+    Rgba,
+    Indexed,
+}
+
+fn parse_color_target(v: &str) -> Option<ColorTarget> {
+    let s = v.trim().to_ascii_lowercase();
+    Some(match s.as_str() {
+        "grayscale" | "gray" | "grey" | "luma" | "monochrome" => ColorTarget::Gray,
+        "grayscale + alpha" | "gray + alpha" | "graya" | "luma+alpha" | "la" => {
+            ColorTarget::GrayAlpha
+        }
+        "rgb" | "truecolor" | "ycc" | "ycbcr" => ColorTarget::Rgb,
+        "rgba" | "rgb + alpha" | "rgb+alpha" => ColorTarget::Rgba,
+        "indexed" | "palette" | "paletted" => ColorTarget::Indexed,
+        _ => return None,
+    })
+}
+
+fn color_target_name(t: ColorTarget) -> &'static str {
+    match t {
+        ColorTarget::Gray => "Grayscale",
+        ColorTarget::GrayAlpha => "Grayscale + Alpha",
+        ColorTarget::Rgb => "RGB",
+        ColorTarget::Rgba => "RGBA",
+        ColorTarget::Indexed => "Indexed",
+    }
+}
+
+fn parse_bit_depth(v: &str) -> Option<u8> {
+    match v.trim() {
+        "8" | "8-bit" => Some(8),
+        "16" | "16-bit" => Some(16),
+        _ => None,
+    }
+}
+
+/// Parse an interlace flag: true = interlaced/progressive scan order.
+fn parse_interlace(v: &str) -> Option<bool> {
+    let s = v.trim().to_ascii_lowercase();
+    match s.as_str() {
+        "interlaced" | "progressive" | "adam7" | "yes" | "true" | "1" | "on" => Some(true),
+        "non-interlaced" | "baseline" | "sequential" | "none" | "no" | "false" | "0"
+        | "off" => Some(false),
+        _ => None,
+    }
+}
+
+/// PNG deflate level: named presets or a raw 0-9.
+fn parse_png_compression(v: &str) -> Option<image::codecs::png::CompressionType> {
+    use image::codecs::png::CompressionType as C;
+    let s = v.trim().to_ascii_lowercase();
+    match s.as_str() {
+        "default" | "deflate" | "balanced" | "6" => Some(C::Default),
+        "fast" | "speed" | "1" | "2" | "3" => Some(C::Fast),
+        "best" | "max" | "maximum" | "9" | "8" | "7" => Some(C::Best),
+        "uncompressed" | "none" | "0" | "store" => Some(C::Uncompressed),
+        _ => None,
+    }
+}
+
+fn parse_jpeg_quality(v: &str) -> Option<u8> {
+    let s = v.trim().trim_start_matches("quality").trim();
+    let n: u8 = s.parse().ok()?;
+    (1..=100).contains(&n).then_some(n)
+}
+
+/// Map a MIME type or type name to a pixel FileKind for transcoding.
+/// Returns Err(None) for non-image targets, Err(Some(reason)) for
+/// recognized-but-unsupported ones.
+fn target_image_kind(value: &str) -> std::result::Result<FileKind, Option<&'static str>> {
+    let s = value.trim().to_ascii_lowercase();
+    let s = s.strip_prefix("image/").unwrap_or(&s);
+    Ok(match s {
+        "jpeg" | "jpg" | "pjpeg" => FileKind::Jpeg,
+        "png" | "x-png" => FileKind::Png,
+        "webp" => FileKind::WebP,
+        "tiff" | "tif" => FileKind::Tiff,
+        "gif" => FileKind::Gif,
+        "svg" | "svg+xml" => return Err(Some("SVG is vector — cannot transcode pixels into it")),
+        "bmp" | "x-ms-bmp" => return Err(Some("BMP output is not supported by the encoder")),
+        _ => return Err(None),
+    })
+}
+
+/// Result of a transform stage: possibly-rewritten bytes + per-edit outcomes.
+type StageOut = (Vec<u8>, Vec<FieldOutcome>);
+
+fn fail_outcome(e: &FieldEdit, msg: impl Into<String>) -> FieldOutcome {
+    FieldOutcome {
+        key: e.key.clone(),
+        status: FieldStatus::Failed,
+        old: None,
+        new: e.value.clone(),
+        message: Some(msg.into()),
+    }
+}
+
+fn applied_outcome(e: &FieldEdit, old: Option<String>, msg: &str) -> FieldOutcome {
+    FieldOutcome {
+        key: e.key.clone(),
+        status: FieldStatus::Applied,
+        old,
+        new: e.value.clone(),
+        message: if msg.is_empty() { None } else { Some(msg.to_string()) },
+    }
+}
+
+/// Format conversion: decode the image and re-encode as `target` — this is
+/// what setting `file.mime_type`/`file.type` on an image does.
+pub fn transcode_image(
+    bytes: &[u8],
+    target: FileKind,
+) -> crate::error::Result<Vec<u8>> {
+    let img = image::load_from_memory(bytes).map_err(|e| {
+        MetaError::new(ErrorCode::ProviderFailed, format!("image decode: {e}"))
+    })?;
+    encode_for_kind(&img, target, &EncodeOpts::default()).map_err(|e| {
+        MetaError::new(ErrorCode::WriteFailed, format!("transcode: {e}"))
+    })
+}
+
+/// Everything the image encoders need beyond the pixels themselves.
+#[derive(Default)]
+struct EncodeOpts {
+    png_compression: Option<image::codecs::png::CompressionType>,
+    jpeg_quality: Option<u8>,
+    jpeg_progressive: Option<bool>,
+    gif_interlaced: Option<bool>,
+}
+
+fn encode_for_kind(
+    img: &image::DynamicImage,
+    kind: FileKind,
+    opts: &EncodeOpts,
+) -> std::result::Result<Vec<u8>, String> {
+    match kind {
+        FileKind::Jpeg => {
+            // jpeg-encoder gives us quality + progressive control that the
+            // `image` crate's wrapper doesn't expose.
+            let rgb = img.to_rgb8();
+            let (w, h) = (rgb.width() as u16, rgb.height() as u16);
+            let mut buf = Vec::new();
+            let mut enc = jpeg_encoder::Encoder::new(&mut buf, opts.jpeg_quality.unwrap_or(90));
+            if opts.jpeg_progressive.unwrap_or(false) {
+                enc.set_progressive(true);
+            }
+            enc.encode(&rgb, w, h, jpeg_encoder::ColorType::Rgb)
+                .map_err(|e| format!("JPEG encode: {e}"))?;
+            Ok(buf)
+        }
+        FileKind::Gif => {
+            // gif::Frame::interlaced — the `image` wrapper doesn't expose it.
+            let mut rgba = img.to_rgba8();
+            let mut buf = Vec::new();
+            {
+                let mut enc = gif::Encoder::new(
+                    &mut buf,
+                    rgba.width() as u16,
+                    rgba.height() as u16,
+                    &[],
+                )
+                .map_err(|e| format!("GIF encode: {e}"))?;
+                let mut frame = gif::Frame::from_rgba_speed(
+                    rgba.width() as u16,
+                    rgba.height() as u16,
+                    &mut rgba,
+                    10,
+                );
+                frame.interlaced = opts.gif_interlaced.unwrap_or(false);
+                enc.write_frame(&frame).map_err(|e| format!("GIF encode: {e}"))?;
+            }
+            Ok(buf)
+        }
+        FileKind::Png => {
+            use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+            use image::ImageEncoder;
+            let mut buf = Vec::new();
+            let enc = PngEncoder::new_with_quality(
+                &mut buf,
+                opts.png_compression.unwrap_or(CompressionType::Default),
+                FilterType::Adaptive,
+            );
+            enc.write_image(
+                img.as_bytes(),
+                img.width(),
+                img.height(),
+                img.color().into(),
+            )
+            .map_err(|e| format!("PNG encode: {e}"))?;
+            Ok(buf)
+        }
+        _ => {
+            let format = image_format(kind).ok_or("cannot re-encode this format")?;
+            let mut buf = std::io::Cursor::new(Vec::new());
+            img.write_to(&mut buf, format)
+                .map_err(|e| format!("re-encode: {e}"))?;
+            Ok(buf.into_inner())
+        }
+    }
+}
+
+/// Convert a decoded image to a requested color layout / bit depth.
+/// `note` collects human-readable fallbacks (e.g. "indexed → RGB").
+fn convert_layout(
+    img: image::DynamicImage,
+    kind: FileKind,
+    color: Option<ColorTarget>,
+    bit: Option<u8>,
+    note: &mut Vec<String>,
+) -> image::DynamicImage {
+    use image::DynamicImage as D;
+    let color = match color {
+        Some(ColorTarget::Indexed) if kind == FileKind::Gif => {
+            // GIF is always paletted — the encoder quantizes; nothing to do.
+            None
+        }
+        Some(ColorTarget::Indexed) => {
+            note.push("indexed palettes aren't encodable here — converted to RGB".into());
+            Some(ColorTarget::Rgb)
+        }
+        other => other,
+    };
+    if kind == FileKind::Jpeg
+        && matches!(color, Some(ColorTarget::Rgba | ColorTarget::GrayAlpha))
+    {
+        note.push("JPEG has no alpha — converted to RGB".into());
+    }
+    let color = match (kind, color) {
+        (FileKind::Jpeg, Some(ColorTarget::Rgba | ColorTarget::GrayAlpha)) => {
+            Some(ColorTarget::Rgb)
+        }
+        (FileKind::WebP, Some(ColorTarget::Gray | ColorTarget::GrayAlpha)) => {
+            note.push("WebP encode is RGB/RGBA only — converted to RGB".into());
+            Some(ColorTarget::Rgb)
+        }
+        (_, c) => c,
+    };
+    let bit = match (kind, bit) {
+        (FileKind::Jpeg | FileKind::Gif | FileKind::WebP, Some(16)) => {
+            note.push("this format is 8-bit only — staying at 8".into());
+            None
+        }
+        (_, b) => b,
+    };
+
+    match (color, bit.unwrap_or(8)) {
+        (Some(ColorTarget::Gray), 16) => D::ImageLuma16(img.to_luma16()),
+        (Some(ColorTarget::Gray), _) => D::ImageLuma8(img.to_luma8()),
+        (Some(ColorTarget::GrayAlpha), 16) => D::ImageLumaA16(img.to_luma_alpha16()),
+        (Some(ColorTarget::GrayAlpha), _) => D::ImageLumaA8(img.to_luma_alpha8()),
+        (Some(ColorTarget::Rgb), 16) => D::ImageRgb16(img.to_rgb16()),
+        (Some(ColorTarget::Rgb), _) => D::ImageRgb8(img.to_rgb8()),
+        (Some(ColorTarget::Rgba), 16) => D::ImageRgba16(img.to_rgba16()),
+        (Some(ColorTarget::Rgba), _) => D::ImageRgba8(img.to_rgba8()),
+        (Some(ColorTarget::Indexed), _) => img, // GIF: handled by the encoder
+        (None, 16) => img.to_rgba16().into(),   // bit-depth only: keep channels
+        (None, _) => img,
+    }
+}
+
+/// Apply `image.*` transforms. Every edit lands as a per-field outcome;
+/// undecodable input or codec limits fail that field, never the batch.
+pub fn transform_image(
     kind: FileKind,
     bytes: &[u8],
     edits: &[FieldEdit],
-) -> crate::error::Result<(Vec<u8>, Vec<FieldOutcome>)> {
+) -> StageOut {
+    // -- stage 1: parse -------------------------------------------------------
     let mut w: Option<u32> = None;
     let mut h: Option<u32> = None;
+    let mut mp: Option<f64> = None;
+    let mut bit: Option<u8> = None;
+    let mut color: Option<ColorTarget> = None;
+    let mut interlace: Option<bool> = None;
+    let mut opts = EncodeOpts::default();
     let mut outcomes: Vec<FieldOutcome> = Vec::new();
     let mut invalid: Vec<(&FieldEdit, String)> = Vec::new();
 
@@ -630,72 +918,261 @@ pub fn resize_image(
                     },
                 }
             }
-            _ => invalid.push((e, "not a writable image dimension".into())),
+            "image.megapixels" => match &e.value {
+                None => invalid.push((e, "cannot remove megapixels".into())),
+                Some(v) => match v.trim().parse::<f64>() {
+                    Ok(n) if n > 0.0 => mp = Some(n),
+                    _ => invalid.push((e, "must be a positive number".into())),
+                },
+            },
+            "image.bit_depth" => match &e.value {
+                None => invalid.push((e, "cannot remove bit depth".into())),
+                Some(v) => match parse_bit_depth(v) {
+                    Some(b) => bit = Some(b),
+                    None => invalid.push((e, "supported: 8, 16".into())),
+                },
+            },
+            "image.color_type" => match &e.value {
+                None => invalid.push((e, "cannot remove color type".into())),
+                Some(v) => match parse_color_target(v) {
+                    Some(c) => color = Some(c),
+                    None => invalid.push((
+                        e,
+                        "supported: grayscale, grayscale + alpha, rgb, rgba, indexed".into(),
+                    )),
+                },
+            },
+            "image.interlace" => match &e.value {
+                None => invalid.push((e, "cannot remove interlace".into())),
+                Some(v) => match parse_interlace(v) {
+                    Some(i) => interlace = Some(i),
+                    None => invalid.push((
+                        e,
+                        "supported: interlaced/progressive, non-interlaced/baseline".into(),
+                    )),
+                },
+            },
+            "image.compression" => match &e.value {
+                None => invalid.push((e, "cannot remove compression".into())),
+                Some(v) => match kind {
+                    FileKind::Png => match parse_png_compression(v) {
+                        Some(c) => opts.png_compression = Some(c),
+                        None => {
+                            invalid.push((e, "PNG levels: fast, default, best, uncompressed".into()))
+                        }
+                    },
+                    FileKind::Jpeg => match parse_jpeg_quality(v) {
+                        Some(q) => opts.jpeg_quality = Some(q),
+                        None => invalid.push((e, "JPEG quality: a number in 1..=100".into())),
+                    },
+                    _ => invalid.push((
+                        e,
+                        "compression is only tunable for PNG (level) and JPEG (quality)".into(),
+                    )),
+                },
+            },
+            _ => invalid.push((e, "not a writable image field".into())),
         }
     }
     for (e, msg) in invalid {
-        outcomes.push(FieldOutcome {
-            key: e.key.clone(),
-            status: FieldStatus::Failed,
-            old: None,
-            new: e.value.clone(),
-            message: Some(msg),
-        });
+        outcomes.push(fail_outcome(e, msg));
     }
-    if w.is_none() && h.is_none() {
-        return Ok((bytes.to_vec(), outcomes));
+    let requested = w.is_some()
+        || h.is_some()
+        || mp.is_some()
+        || bit.is_some()
+        || color.is_some()
+        || interlace.is_some()
+        || opts.png_compression.is_some()
+        || opts.jpeg_quality.is_some();
+    if !requested {
+        return (bytes.to_vec(), outcomes);
     }
 
-    let img = image::load_from_memory(bytes).map_err(|e| {
-        MetaError::new(ErrorCode::ProviderFailed, format!("image decode: {e}"))
-    })?;
+    // -- stage 2: decode + resize + layout ------------------------------------
+    let img = match image::load_from_memory(bytes) {
+        Ok(i) => i,
+        Err(err) => {
+            let msg = format!("image decode: {err}");
+            for e in edits {
+                if outcomes.iter().all(|o| o.key != e.key) {
+                    outcomes.push(fail_outcome(e, msg.clone()));
+                }
+            }
+            return (bytes.to_vec(), outcomes);
+        }
+    };
     let (w0, h0) = (img.width(), img.height());
-    let (tw, th) = match (w, h) {
-        (Some(w), Some(h)) => (w, h),
-        (Some(w), None) => (w, ((h0 as u64 * w as u64) / w0 as u64).max(1) as u32),
-        (None, Some(h)) => (((w0 as u64 * h as u64) / h0 as u64).max(1) as u32, h),
-        _ => unreachable!(),
+    let (tw, th) = if let Some(m) = mp {
+        // keep the aspect, hit the requested pixel count
+        let scale = ((m * 1_000_000.0) / (w0 as f64 * h0 as f64)).sqrt();
+        let w = w.or(Some(((w0 as f64) * scale).round().max(1.0) as u32));
+        let h = h.or(Some(((h0 as f64) * scale).round().max(1.0) as u32));
+        (w.unwrap(), h.unwrap())
+    } else {
+        match (w, h) {
+            (Some(w), Some(h)) => (w, h),
+            (Some(w), None) => (w, ((h0 as u64 * w as u64) / w0 as u64).max(1) as u32),
+            (None, Some(h)) => (((w0 as u64 * h as u64) / h0 as u64).max(1) as u32, h),
+            (None, None) => (w0, h0),
+        }
     };
 
     let resized = if tw == w0 && th == h0 {
         img
-    } else if w.is_some() && h.is_some() {
+    } else if w.is_some() && h.is_some() && mp.is_none() {
         img.resize_exact(tw, th, image::imageops::FilterType::Lanczos3)
     } else {
         img.resize(tw, th, image::imageops::FilterType::Lanczos3)
     };
 
-    let format = image_format(kind).ok_or_else(|| {
-        MetaError::new(ErrorCode::UnsupportedFileType, "cannot re-encode this format")
-    })?;
-    let mut buf = std::io::Cursor::new(Vec::new());
-    resized.write_to(&mut buf, format).map_err(|e| {
-        MetaError::new(ErrorCode::WriteFailed, format!("image re-encode: {e}"))
-    })?;
-    let note = match kind {
-        FileKind::Jpeg | FileKind::WebP => {
-            "re-encoded (lossy); embedded metadata was reset".to_string()
-        }
-        _ => "re-encoded; embedded metadata was reset".to_string(),
+    // interlace support matrix
+    match (kind, interlace) {
+        (FileKind::Jpeg, Some(i)) => opts.jpeg_progressive = Some(i),
+        (FileKind::Gif, Some(i)) => opts.gif_interlaced = Some(i),
+        (FileKind::Png, Some(_)) => outcomes.extend(
+            edits
+                .iter()
+                .filter(|e| e.key == "image.interlace")
+                .map(|e| {
+                    fail_outcome(e, "Adam7-interlaced output isn't supported by the PNG codec")
+                }),
+        ),
+        (_, Some(_)) => outcomes.extend(
+            edits
+                .iter()
+                .filter(|e| e.key == "image.interlace")
+                .map(|e| fail_outcome(e, "interlacing doesn't apply to this format")),
+        ),
+        (_, None) => {}
+    }
+    if matches!(kind, FileKind::Png | FileKind::Tiff | FileKind::WebP) && interlace.is_some() {
+        // outcome already pushed; don't treat as applied later
+    }
+    let interlace_ok = matches!(kind, FileKind::Jpeg | FileKind::Gif);
+
+    let mut notes: Vec<String> = Vec::new();
+    let converted = convert_layout(resized, kind, color, bit, &mut notes);
+    let note_base = match kind {
+        FileKind::Jpeg => "re-encoded (lossy); embedded metadata was reset",
+        FileKind::WebP => "re-encoded (lossless); embedded metadata was reset",
+        _ => "re-encoded; embedded metadata was reset",
+    };
+    let note = if notes.is_empty() {
+        note_base.to_string()
+    } else {
+        format!("{note_base} — {}", notes.join("; "))
     };
 
-    for e in edits.iter().filter(|e| matches!(e.key.as_str(), "image.width" | "image.height")) {
-        outcomes.push(FieldOutcome {
-            key: e.key.clone(),
-            status: FieldStatus::Applied,
-            old: Some(match e.key.as_str() {
-                "image.width" => w0.to_string(),
-                _ => h0.to_string(),
-            }),
-            new: Some(
-                match e.key.as_str() {
-                    "image.width" => resized.width(),
-                    _ => resized.height(),
+    let out_bytes = match encode_for_kind(&converted, kind, &opts) {
+        Ok(b) => b,
+        Err(err) => {
+            for e in edits {
+                if outcomes.iter().all(|o| o.key != e.key) {
+                    outcomes.push(fail_outcome(e, err.clone()));
                 }
-                .to_string(),
+            }
+            return (bytes.to_vec(), outcomes);
+        }
+    };
+
+    // -- stage 3: outcomes -----------------------------------------------------
+    for e in edits {
+        if outcomes.iter().any(|o| o.key == e.key) {
+            continue; // already failed
+        }
+        let (old, new_val) = match e.key.as_str() {
+            "image.width" => (Some(w0.to_string()), tw.to_string()),
+            "image.height" => (Some(h0.to_string()), th.to_string()),
+            "image.megapixels" => (
+                Some(format!("{:.2}", w0 as f64 * h0 as f64 / 1e6)),
+                format!("{:.2}", tw as f64 * th as f64 / 1e6),
             ),
-            message: Some(note.clone()),
-        });
+            "image.bit_depth" => (None, bit.map(|b| b.to_string()).unwrap_or_default()),
+            "image.color_type" => (
+                None,
+                color.map(color_target_name).unwrap_or("unchanged").to_string(),
+            ),
+            "image.compression" => (None, e.value.clone().unwrap_or_default()),
+            "image.interlace" => {
+                if !interlace_ok {
+                    continue;
+                }
+                (
+                    None,
+                    if interlace == Some(true) { "Progressive" } else { "Non-Interlaced" }
+                        .to_string(),
+                )
+            }
+            _ => continue,
+        };
+        outcomes.push(applied_outcome(
+            e,
+            old,
+            &note,
+        ));
+        // normalize the reported value back to what the user asked
+        if let Some(o) = outcomes.iter_mut().last() {
+            o.new = Some(new_val);
+        }
     }
-    Ok((buf.into_inner(), outcomes))
+    (out_bytes, outcomes)
+}
+
+/// Outcome of a format edit batch: new bytes, per-field outcomes, and the
+/// new kind when a transcode actually converted the file.
+pub type FormatEditsOut = (Vec<u8>, Vec<FieldOutcome>, Option<FileKind>);
+
+/// `file.mime_type` / `file.type` edits → image format transcode. Returns
+/// the new bytes + the target kind (the engine renames the extension).
+/// Non-image targets land as Failed outcomes with a hint.
+pub fn apply_format_edits(
+    kind: FileKind,
+    bytes: &[u8],
+    edits: &[FieldEdit],
+) -> std::result::Result<FormatEditsOut, MetaError> {
+    let mut outcomes = Vec::new();
+    let mut new_bytes = bytes.to_vec();
+    let mut new_kind = None;
+
+    for e in edits {
+        let Some(v) = &e.value else {
+            outcomes.push(fail_outcome(e, "cannot remove the file's type"));
+            continue;
+        };
+        if !is_pixel_kind(kind) {
+            outcomes.push(fail_outcome(
+                e,
+                "format conversion is only supported between image formats",
+            ));
+            continue;
+        }
+        match target_image_kind(v) {
+            Err(None) => outcomes.push(fail_outcome(
+                e,
+                format!("unsupported target type '{v}' — supported: jpeg, png, webp, tiff, gif"),
+            )),
+            Err(Some(reason)) => outcomes.push(fail_outcome(e, reason)),
+            Ok(target) if target == kind => outcomes.push(FieldOutcome {
+                key: e.key.clone(),
+                status: FieldStatus::Unchanged,
+                old: Some(v.clone()),
+                new: Some(v.clone()),
+                message: Some("already in this format".into()),
+            }),
+            Ok(target) => match transcode_image(&new_bytes, target) {
+                Ok(b) => {
+                    new_bytes = b;
+                    new_kind = Some(target);
+                    outcomes.push(applied_outcome(
+                        e,
+                        Some(type_name(kind).to_string()),
+                        &format!("transcoded to {}", type_name(target)),
+                    ));
+                }
+                Err(err) => outcomes.push(fail_outcome(e, err.message)),
+            },
+        }
+    }
+    Ok((new_bytes, outcomes, new_kind))
 }

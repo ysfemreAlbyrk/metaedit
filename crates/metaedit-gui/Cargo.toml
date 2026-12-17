@@ -21,3 +21,11 @@ chrono.workspace = true
 dirs.workspace = true
 egui-phosphor = "0.11"
 poll-promise = "0.3.0"
+raw-window-handle = "0.6"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.60", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_UI_Controls",
+] }

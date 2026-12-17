@@ -58,23 +58,45 @@ Two frontends share `metaedit-core`.
 
 ## Conventions
 - Field keys are namespaced: `exif.*`, `png.*`, `pdf.*`, `audio.*`,
-  `video.*`, `office.*`, `epub.*`, `font.*`, `svg.*`, `fs.*`, `xmp.*`
-  (writable); `file.*` (name/directory/extension/readonly/size_bytes
-  writable → `providers/sysops.rs`, the rest computed), `image.*`
-  (width/height writable → `fileinfo::resize_image`, rest computed),
-  `archive.*` (zip comment only), `pe.*` (read-only). The canonical list
-  lives in `metaedit-core/src/schema.rs::FIELDS` — extend it there, then
-  wire providers in `providers/mod.rs` + `struct_*.rs` in `structure.rs`.
+  `video.*`, `office.*`, `epub.*`, `font.*`, `svg.*`, `fs.*`, `xmp.*`,
+  `file.*`, `image.*` (all writable — see below); `archive.*` (zip
+  comment writable, facts computed), `pe.*` (read-only — VERSIONINFO
+  writes would need an .rsrc rebuild). The canonical list lives in
+  `metaedit-core/src/schema.rs::FIELDS` — extend it there, then wire
+  providers in `providers/mod.rs` + `struct_*.rs` in `structure.rs`.
 - `file.*` ops run AFTER the byte write in `apply_edits` on
   `output_path` — they can rename/move it, so the engine returns
   `output_path` and the GUI reopens at `report.output_path` (both save
   and compare-save paths handle this). Name/ext values are sanitized
   (`valid_name_piece` rejects separators and reserved chars).
-- Apply order inside `apply_embedded` for image kinds: `image.*` resize
-  (re-encode drops embedded data) → `xmp.packet` (JPEG APP1 / WebP XMP
-  chunk via `providers/xmp.rs`; PNG goes through the iTXt text path,
-  keyword `XML:com.adobe.xmp`) → exif/png_text providers. PDF's packet
-  is the catalog `/Metadata` stream, handled in `pdf::apply_xmp`.
+  `file.mime_type`/`file.type` are NOT sysops — `apply_embedded` stage 0
+  routes them to `fileinfo::apply_format_edits` (image transcode), which
+  returns `Option<FileKind>`; the engine then auto-queues a
+  `file.extension` rename to `canonical_extension`. `file.permissions`
+  accepts "+hidden"/"-flag" toggles and "Read & Write, hidden" strings
+  (Windows attrs via SetFileAttributesW) or octal modes on Unix.
+- Apply order inside `apply_embedded` for image kinds: `image.*`
+  transforms via `fileinfo::transform_image` (resize + color + bit-depth
+  + interlace + compression, one decode→re-encode pass — drops embedded
+  data) → `xmp.packet` (JPEG APP1 / WebP XMP chunk via
+  `providers/xmp.rs`; PNG goes through the iTXt text path, keyword
+  `XML:com.adobe.xmp`) → exif/png_text providers. PDF's packet is the
+  catalog `/Metadata` stream, handled in `pdf::apply_xmp`. JPEG encode
+  uses `jpeg-encoder` (quality + progressive), GIF uses `gif::Encoder`
+  (interlaced flag), PNG uses `PngEncoder` FilterType::Adaptive.
+- `pdf.version` is a post-save header patch (`patch_header_version`) —
+  lopdf `save_modern` force-bumps the declared version to ≥1.5 because
+  it emits object streams. `office.application`/`company` for OOXML live
+  in `docProps/app.xml` (a second package part, patched after core.xml;
+  `register_app_part` adds Content_Types/rels when absent); for ODF,
+  `office.application` maps to `meta:generator` and `office.company`
+  fails cleanly. `font.*` strings rebuild the whole sfnt: `name` table
+  is regenerated (all records for an ID are rewritten, incl. Mac
+  platform-1), directory checksums recomputed and
+  `head.checkSumAdjustment` fixed to 0xB1B0AFBA. TTC collections are
+  read-only (shared tables). `svg.width/height/viewbox` are surgical
+  attribute patches on the root open tag (`find_attr` scans the tag
+  text; insertion lands before `>`/`/>`).
 - GUI edit widgets branch on `f.value_kind`: Boolean → checkbox,
   Raw → multiline TextEdit (xmp.packet is big XML), else singleline.
 - Detection is magic-first: `detect.rs` sniffs ZIP members (mimetype→epub/

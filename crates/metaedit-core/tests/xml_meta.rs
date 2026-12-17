@@ -186,17 +186,27 @@ fn svg_fields_roundtrip() {
     assert_eq!(field(&insp, "svg.description"), None);
     assert_eq!(field(&insp, "svg.creator"), None);
 
-    // read-only facts refuse edits
-    let err = apply_edits(
+    // root attributes are writable — set/insert/remove all work
+    let report = set(
         &file,
-        &[FieldEdit {
-            key: "svg.width".into(),
-            value: Some("1".into()),
-        }],
-        &EditOptions::default(),
-    )
-    .unwrap_err();
-    assert_eq!(err.code, metaedit_core::ErrorCode::FieldNotWritable);
+        vec![
+            FieldEdit { key: "svg.width".into(), value: Some("800".into()) },
+            FieldEdit { key: "svg.height".into(), value: Some("600".into()) },
+            FieldEdit { key: "svg.viewbox".into(), value: Some("0 0 800 600".into()) },
+        ],
+    );
+    assert!(report.ok(), "outcomes: {:?}", report.outcomes);
+    let insp = inspect(&file).unwrap();
+    assert_eq!(field(&insp, "svg.width"), Some("800"));
+    assert_eq!(field(&insp, "svg.height"), Some("600"));
+    assert_eq!(field(&insp, "svg.viewbox"), Some("0 0 800 600"));
+
+    // removing an attribute drops it cleanly from the tag
+    let report = set(&file, vec![FieldEdit { key: "svg.viewbox".into(), value: None }]);
+    assert!(report.ok());
+    let insp = inspect(&file).unwrap();
+    assert_eq!(field(&insp, "svg.viewbox"), None);
+    assert_eq!(field(&insp, "svg.width"), Some("800"));
 
     let report = set(
         &file,

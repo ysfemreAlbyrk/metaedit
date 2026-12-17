@@ -16,7 +16,8 @@ pub fn apply(path: &Path, edits: &[FieldEdit]) -> (Vec<FieldOutcome>, PathBuf) {
     for e in edits {
         match e.key.as_str() {
             "file.readonly" => outcomes.push(apply_readonly(path, e)),
-            "file.size_bytes" => outcomes.push(apply_size(path, e)),
+            "file.size_bytes" | "file.size" => outcomes.push(apply_size(path, e)),
+            "file.permissions" => outcomes.push(apply_permissions(path, e)),
             _ => {}
         }
     }
@@ -209,6 +210,27 @@ fn set_readonly(path: &Path, readonly: bool) -> std::io::Result<()> {
     std::fs::set_permissions(path, perm)
 }
 
+/// Parse `file.size` values: raw byte counts or human sizes like "1.2 MB".
+fn parse_size_value(v: &str) -> Option<u64> {
+    let s = v.trim();
+    if let Ok(n) = s.parse::<u64>() {
+        return Some(n);
+    }
+    let mut parts = s.split_whitespace();
+    let num: f64 = parts.next()?.parse().ok()?;
+    let unit = parts.next().unwrap_or("B").to_ascii_uppercase();
+    let mult = match unit.as_str() {
+        "B" | "BYTE" | "BYTES" => 1f64,
+        "K" | "KB" | "KIB" => 1024.0,
+        "M" | "MB" | "MIB" => 1024.0 * 1024.0,
+        "G" | "GB" | "GIB" => 1024.0 * 1024.0 * 1024.0,
+        "T" | "TB" | "TIB" => 1024.0 * 1024.0 * 1024.0 * 1024.0,
+        _ => return None,
+    };
+    let n = (num * mult).round();
+    (n >= 0.0 && n <= u64::MAX as f64).then_some(n as u64)
+}
+
 fn apply_size(path: &Path, e: &FieldEdit) -> FieldOutcome {
     let old = path.metadata().ok().map(|m| m.len());
     let Some(v) = &e.value else {
@@ -220,7 +242,7 @@ fn apply_size(path: &Path, e: &FieldEdit) -> FieldOutcome {
             message: Some("cannot remove file size".into()),
         };
     };
-    let parsed: Result<u64, _> = v.trim().parse();
+    let parsed = parse_size_value(v).ok_or(());
     match parsed {
         Ok(len) => match std::fs::File::options().write(true).open(path) {
             Ok(f) => match f.set_len(len) {
@@ -260,7 +282,213 @@ fn apply_size(path: &Path, e: &FieldEdit) -> FieldOutcome {
             status: FieldStatus::Failed,
             old: old.map(|l| l.to_string()),
             new: e.value.clone(),
-            message: Some("size_bytes must be a non-negative integer".into()),
+            message: Some("size must be bytes or a human size like '1.2 MB'".into()),
         },
+    }
+}
+
+// ---------------------------------------------------------------------------
+// file.permissions — OS attribute flags.
+// ---------------------------------------------------------------------------
+
+/// Parse a permission spec into flag mutations. Accepts the format the
+/// reader emits ("Read & Write, hidden, archive") plus `+flag`/`-flag`
+/// toggles ("+hidden -archive"). Unknown flags are rejected.
+#[cfg(windows)]
+fn parse_permissions_spec(v: &str) -> std::result::Result<Vec<(u32, bool)>, String> {
+    const FLAGS: &[(&str, u32)] = &[
+        ("read-only", 0x1),
+        ("readonly", 0x1),
+        ("hidden", 0x2),
+        ("system", 0x4),
+        ("archive", 0x20),
+        ("normal", 0x80),
+        ("temporary", 0x100),
+        ("not content indexed", 0x2000),
+        ("indexed", 0x2000), // -indexed clears, +indexed sets the not-indexed bit... handled below
+    ];
+    let mut ops: Vec<(u32, bool)> = Vec::new();
+    let v = v.trim();
+    if v.is_empty() {
+        return Err("empty permissions spec".into());
+    }
+    // +/-flag toggle syntax wins when the whole spec uses it
+    if v.starts_with('+') || v.starts_with('-') {
+        for tok in v.split_whitespace() {
+            let (set, name) = match tok.strip_prefix('+') {
+                Some(n) => (true, n),
+                None => match tok.strip_prefix('-') {
+                    Some(n) => (false, n),
+                    None => return Err(format!("bad flag token '{tok}'")),
+                },
+            };
+            let name = name.to_ascii_lowercase();
+            let Some((_, bit)) = FLAGS.iter().find(|(n, _)| *n == name) else {
+                return Err(format!("unknown flag '{name}' — known: readonly hidden system archive temporary"));
+            };
+            if name == "indexed" {
+                ops.push((*bit, !set)); // "+indexed" clears FILE_ATTRIBUTE_NOT_CONTENT_INDEXED
+            } else {
+                ops.push((*bit, set));
+            }
+        }
+        return Ok(ops);
+    }
+    // Whole-string syntax: "Read & Write, hidden, archive"
+    let mut saw_rw = false;
+    for part in v.split(',') {
+        let name = part.trim().to_ascii_lowercase();
+        match name.as_str() {
+            "read & write" | "read-write" | "rw" | "normal" => {
+                ops.push((0x1, false));
+                saw_rw = true;
+            }
+            "read-only" | "readonly" | "r" => {
+                ops.push((0x1, true));
+                saw_rw = true;
+            }
+            "hidden" => ops.push((0x2, true)),
+            "system" => ops.push((0x4, true)),
+            "archive" => ops.push((0x20, true)),
+            "temporary" => ops.push((0x100, true)),
+            "not content indexed" => ops.push((0x2000, true)),
+            // flags we can read but must not try to set via attributes
+            "compressed" | "encrypted" | "reparse point" => {
+                return Err(format!(
+                    "'{name}' can't be set via file attributes (needs a filesystem API)"
+                ))
+            }
+            other => return Err(format!(
+                "unknown flag '{other}' — e.g. \"Read & Write, hidden\" or \"+hidden -archive\""
+            )),
+        }
+    }
+    if !saw_rw {
+        ops.push((0x1, false)); // unspecified → writable
+    }
+    Ok(ops)
+}
+
+#[cfg(windows)]
+fn apply_permissions(path: &Path, e: &FieldEdit) -> FieldOutcome {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetFileAttributesW, SetFileAttributesW,
+    };
+    let old = path
+        .metadata()
+        .ok()
+        .map(|m| crate::providers::fileinfo::permissions_string_pub(&m));
+    let Some(v) = &e.value else {
+        return FieldOutcome {
+            key: e.key.clone(),
+            status: FieldStatus::Failed,
+            old,
+            new: None,
+            message: Some("cannot remove file permissions".into()),
+        };
+    };
+    let ops = match parse_permissions_spec(v) {
+        Ok(o) => o,
+        Err(msg) => {
+            return FieldOutcome {
+                key: e.key.clone(),
+                status: FieldStatus::Failed,
+                old,
+                new: e.value.clone(),
+                message: Some(msg),
+            }
+        }
+    };
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    unsafe {
+        let mut attrs = GetFileAttributesW(wide.as_ptr());
+        if attrs == u32::MAX {
+            return FieldOutcome {
+                key: e.key.clone(),
+                status: FieldStatus::Failed,
+                old,
+                new: e.value.clone(),
+                message: Some("GetFileAttributes failed".into()),
+            };
+        }
+        for (bit, set) in &ops {
+            if *set {
+                attrs |= bit;
+            } else {
+                attrs &= !bit;
+            }
+        }
+        if SetFileAttributesW(wide.as_ptr(), attrs) == 0 {
+            return FieldOutcome {
+                key: e.key.clone(),
+                status: FieldStatus::Failed,
+                old,
+                new: e.value.clone(),
+                message: Some(format!("SetFileAttributes failed: {}", std::io::Error::last_os_error())),
+            };
+        }
+    }
+    FieldOutcome {
+        key: e.key.clone(),
+        status: FieldStatus::Applied,
+        old,
+        new: e.value.clone(),
+        message: Some(format!("attributes → {v}")),
+    }
+}
+
+/// Unix mode string — "644"/"0644"/"0660" → chmod.
+#[cfg(unix)]
+fn apply_permissions(path: &Path, e: &FieldEdit) -> FieldOutcome {
+    use std::os::unix::fs::PermissionsExt;
+    let old = path.metadata().ok().map(|m| format!("{:04o}", m.permissions().mode() & 0o7777));
+    let Some(v) = &e.value else {
+        return FieldOutcome {
+            key: e.key.clone(),
+            status: FieldStatus::Failed,
+            old,
+            new: None,
+            message: Some("cannot remove file permissions".into()),
+        };
+    };
+    match u32::from_str_radix(v.trim(), 8) {
+        Ok(mode) if mode <= 0o7777 => match std::fs::set_permissions(
+            path,
+            std::fs::Permissions::from_mode(mode),
+        ) {
+            Ok(()) => FieldOutcome {
+                key: e.key.clone(),
+                status: FieldStatus::Applied,
+                old,
+                new: e.value.clone(),
+                message: Some(format!("mode → {:04o}", mode)),
+            },
+            Err(err) => FieldOutcome {
+                key: e.key.clone(),
+                status: FieldStatus::Failed,
+                old,
+                new: e.value.clone(),
+                message: Some(err.to_string()),
+            },
+        },
+        _ => FieldOutcome {
+            key: e.key.clone(),
+            status: FieldStatus::Failed,
+            old,
+            new: e.value.clone(),
+            message: Some("mode must be octal like 644 or 0644".into()),
+        },
+    }
+}
+
+#[cfg(not(any(windows, unix)))]
+fn apply_permissions(path: &Path, e: &FieldEdit) -> FieldOutcome {
+    FieldOutcome {
+        key: e.key.clone(),
+        status: FieldStatus::Failed,
+        old: None,
+        new: e.value.clone(),
+        message: Some("permissions editing not supported on this platform".into()),
     }
 }

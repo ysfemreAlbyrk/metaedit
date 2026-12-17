@@ -1,5 +1,5 @@
-//! Binary-format providers: PE VERSIONINFO/headers and sfnt font name tables.
-//! Both providers are read-only; tests verify read + structure walking.
+//! Binary-format providers: PE VERSIONINFO/headers (read-only) and sfnt
+//! font name tables (readable + rewritable with checksum fixups).
 
 use std::path::{Path, PathBuf};
 
@@ -21,6 +21,10 @@ fn field<'a>(insp: &'a metaedit_core::Inspection, key: &str) -> Option<&'a str> 
         .iter()
         .find(|f| f.key == key)
         .and_then(|f| f.value.as_deref())
+}
+
+fn set(path: &Path, edits: Vec<FieldEdit>) -> metaedit_core::EditReport {
+    apply_edits(path, &edits, &EditOptions::default()).unwrap()
 }
 
 // ---------------------------------------------------------------------------
@@ -317,36 +321,59 @@ fn font_ttf_name_table() {
 }
 
 #[test]
-fn font_edits_are_rejected() {
+fn font_name_table_rewrite() {
     let dir = workdir("font-apply");
     let file = dir.join("testsans.ttf");
     std::fs::write(&file, ttf_bytes()).unwrap();
 
+    let report = set(
+        &file,
+        vec![
+            FieldEdit {
+                key: "font.family".into(),
+                value: Some("Renamed Sans".into()),
+            },
+            FieldEdit {
+                key: "font.version".into(),
+                value: Some("Version 2.00".into()),
+            },
+            FieldEdit {
+                key: "font.designer".into(),
+                value: None,
+            },
+        ],
+    );
+    assert!(report.ok(), "outcomes: {:?}", report.outcomes);
+
+    let insp = inspect(&file).unwrap();
+    assert_eq!(field(&insp, "font.family"), Some("Renamed Sans"));
+    assert_eq!(field(&insp, "font.version"), Some("Version 2.00"));
+    assert_eq!(field(&insp, "font.designer"), None);
+    // untouched strings survive the re-layout
+    assert_eq!(field(&insp, "font.full_name"), Some("TestSans Regular"));
+    assert_eq!(field(&insp, "font.vendor"), Some("Test Foundry"));
+
+    // Both the Windows AND the Mac name-id-1 records must carry the new
+    // family — the old Mac string must be gone entirely.
+    let bytes = std::fs::read(&file).unwrap();
+    assert!(
+        bytes.windows("MacFamily".len()).all(|w| w != b"MacFamily"),
+        "stale Mac record survived"
+    );
+    // whole-font checksum must still satisfy 0xB1B0AFBA
+    assert_eq!(sfnt_checksum(&bytes, false), 0xB1B0AFBA);
+
+    // a non-name-table field stays read-only
     let err = apply_edits(
         &file,
         &[FieldEdit {
-            key: "font.family".into(),
-            value: Some("Nope".into()),
+            key: "font.units_per_em".into(),
+            value: Some("1024".into()),
         }],
         &EditOptions::default(),
     )
     .unwrap_err();
     assert_eq!(err.code, metaedit_core::ErrorCode::FieldNotWritable);
-
-    let (_, outcomes) = metaedit_core::providers::font::apply(
-        &ttf_bytes(),
-        &[FieldEdit {
-            key: "font.family".into(),
-            value: Some("Nope".into()),
-        }],
-    )
-    .unwrap();
-    assert_eq!(outcomes[0].status, FieldStatus::Failed);
-    assert!(outcomes[0]
-        .message
-        .as_deref()
-        .unwrap_or("")
-        .contains("read-only"));
 }
 
 #[test]

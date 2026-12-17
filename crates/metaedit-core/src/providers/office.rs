@@ -755,6 +755,9 @@ fn binding_for(family: Family, key: &str) -> Option<Binding> {
                 "dcterms:modified",
                 Some(("xsi:type", "dcterms:W3CDTF")),
             ),
+            // app.xml lives in a different package part — partitioned later.
+            "office.application" => b(&["Application"], "Application"),
+            "office.company" => b(&["Company"], "Company"),
             _ => return None,
         },
         Family::Odf => match key {
@@ -781,9 +784,16 @@ fn binding_for(family: Family, key: &str) -> Option<Binding> {
             },
             "office.created" => dt(&["meta:creation-date"], "meta:creation-date", None),
             "office.modified" => dt(&["dc:date"], "dc:date", None),
+            "office.application" => b(&["meta:generator"], "meta:generator"),
             _ => return None,
         },
     })
+}
+
+/// True when the key lives in `docProps/app.xml` rather than the core/meta
+/// member — only for OOXML (ODF keeps everything in meta.xml).
+fn is_app_part_field(family: Family, key: &str) -> bool {
+    family == Family::Ooxml && matches!(key, "office.application" | "office.company")
 }
 
 /// Canonical display form used for old/new comparison.
@@ -812,6 +822,9 @@ const FRESH_CORE_XML: &[u8] = br#"<?xml version="1.0" encoding="UTF-8" standalon
 
 const FRESH_META_XML: &[u8] = br#"<?xml version="1.0" encoding="UTF-8"?>
 <office:document-meta xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0"><office:meta></office:meta></office:document-meta>"#;
+
+const FRESH_APP_XML: &[u8] = br#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"></Properties>"#;
 
 /// Copy `method` when it's writable by this build, else fall back to
 /// deflate (the only encoder enabled besides store).
@@ -1045,17 +1058,81 @@ pub fn apply(bytes: &[u8], edits: &[FieldEdit]) -> Result<(Vec<u8>, Vec<FieldOut
         return Ok((bytes.to_vec(), outcomes));
     }
 
-    // Patch the metadata member (or synthesize it when missing).
-    let mut archive = open_archive(bytes)?;
-    let source_xml = member_bytes(&mut archive, member);
-    drop(archive);
+    // OOXML `office.application`/`company` live in `docProps/app.xml`, a
+    // different package part than core.xml — split the patch sets.
+    let (mut app_patches, mut core_patches): (Vec<Patch>, Vec<Patch>) = patches
+        .into_iter()
+        .partition(|p| is_app_part_field(flavor.family, &p.key));
+
     let skeleton: &[u8] = match flavor.family {
         Family::Ooxml => FRESH_CORE_XML,
         Family::Odf => FRESH_META_XML,
     };
-    let xml = source_xml.as_deref().unwrap_or(skeleton);
-    let patched = patch_member_xml(xml, insert_parent, &mut patches)?;
-
-    let out = rewrite_zip(bytes, member, &patched)?;
+    let mut out = bytes.to_vec();
+    if !core_patches.is_empty() {
+        let mut archive = open_archive(&out)?;
+        let source_xml = member_bytes(&mut archive, member);
+        drop(archive);
+        let xml = source_xml.as_deref().unwrap_or(skeleton);
+        let patched = patch_member_xml(xml, insert_parent, &mut core_patches)?;
+        out = rewrite_zip(&out, member, &patched)?;
+    }
+    if !app_patches.is_empty() {
+        let mut archive = open_archive(&out)?;
+        let source_xml = member_bytes(&mut archive, "docProps/app.xml");
+        drop(archive);
+        let app_existed = source_xml.is_some();
+        let xml = source_xml.as_deref().unwrap_or(FRESH_APP_XML);
+        let patched = patch_member_xml(xml, None, &mut app_patches)?;
+        out = rewrite_zip(&out, "docProps/app.xml", &patched)?;
+        if !app_existed {
+            out = register_app_part(&out)?;
+        }
+    }
     Ok((out, outcomes))
+}
+
+/// Make a newly-created `docProps/app.xml` a real package part: add the
+/// content-type override and the package relationship. Surgical text
+/// inserts — both files are small well-formed XML.
+fn register_app_part(bytes: &[u8]) -> Result<Vec<u8>> {
+    let mut out = bytes.to_vec();
+    {
+        let mut archive = open_archive(&out)?;
+        if let Some(ct) = member_bytes(&mut archive, "[Content_Types].xml") {
+            if !ct.windows(20).any(|w| w == b"/docProps/app.xml") {
+                let mut s = String::from_utf8_lossy(&ct).into_owned();
+                if let Some(pos) = s.rfind("</Types>") {
+                    s.insert_str(
+                        pos,
+                        "<Override PartName=\"/docProps/app.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.extended-properties+xml\"/>",
+                    );
+                    drop(archive);
+                    out = rewrite_zip(&out, "[Content_Types].xml", s.as_bytes())?;
+                }
+            }
+        }
+    }
+    let mut archive = open_archive(&out)?;
+    if let Some(rels) = member_bytes(&mut archive, "_rels/.rels") {
+        if !rels.windows(17).any(|w| w == b"docProps/app.xml") {
+            let mut s = String::from_utf8_lossy(&rels).into_owned();
+            if let Some(pos) = s.rfind("</Relationships>") {
+                // Pick an rId not already used.
+                let mut n = 1u32;
+                while s.contains(&format!("Id=\"rId{n}\"")) {
+                    n += 1;
+                }
+                s.insert_str(
+                    pos,
+                    &format!(
+                        "<Relationship Id=\"rId{n}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties\" Target=\"docProps/app.xml\"/>"
+                    ),
+                );
+                drop(archive);
+                out = rewrite_zip(&out, "_rels/.rels", s.as_bytes())?;
+            }
+        }
+    }
+    Ok(out)
 }

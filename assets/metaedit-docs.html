@@ -138,7 +138,7 @@ footer {
   <div class="meta">
     <span class="pill">v0.2.0</span>
     <span class="pill">158 registered fields</span>
-    <span class="pill">generated 2026-12-17 11:24</span>
+    <span class="pill">generated 2026-12-17 14:24</span>
   </div>
 </header>
 
@@ -206,65 +206,65 @@ footer {
 <tbody><tr id="f-file.name">
 <td><code class="k">file.name</code><div class="lbl">File Name</div></td>
 <td><span class="kind">text</span></td>
-<td><span class="rw ro">read&#8209;only</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">all</td>
-<td>Base name of the file, including extension.</td>
+<td>Base name of the file, including extension — setting it renames the file.</td>
 <td><code>photo.jpg</code></td>
 </tr><tr id="f-file.directory">
 <td><code class="k">file.directory</code><div class="lbl">Directory</div></td>
 <td><span class="kind">text</span></td>
-<td><span class="rw ro">read&#8209;only</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">all</td>
-<td>Parent directory of the file.</td>
+<td>Parent directory of the file — setting it moves the file there.</td>
 <td><code>C:/Pictures</code></td>
 </tr><tr id="f-file.size">
 <td><code class="k">file.size</code><div class="lbl">File Size</div></td>
 <td><span class="kind">text</span></td>
-<td><span class="rw ro">read&#8209;only</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">all</td>
-<td>Human-readable file size.</td>
+<td>Human-readable file size — setting it truncates/zero-extends (accepts '1.2 MB' style values).</td>
 <td><code>1.2 MB</code></td>
 </tr><tr id="f-file.size_bytes">
 <td><code class="k">file.size_bytes</code><div class="lbl">File Size (bytes)</div></td>
 <td><span class="kind">integer</span></td>
-<td><span class="rw ro">read&#8209;only</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">all</td>
-<td>Exact file size in bytes.</td>
+<td>Exact file size in bytes — setting truncates or zero-extends the file.</td>
 <td><code>1258291</code></td>
 </tr><tr id="f-file.type">
 <td><code class="k">file.type</code><div class="lbl">File Type</div></td>
 <td><span class="kind">text</span></td>
-<td><span class="rw ro">read&#8209;only</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">all</td>
-<td>Detected container type (magic bytes first, then extension).</td>
+<td>Detected container type — on images, setting it transcodes to that format (jpeg, png, webp, tiff, gif) and renames the extension.</td>
 <td><code>JPEG</code></td>
 </tr><tr id="f-file.extension">
 <td><code class="k">file.extension</code><div class="lbl">File Extension</div></td>
 <td><span class="kind">text</span></td>
-<td><span class="rw ro">read&#8209;only</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">all</td>
-<td>File extension (lowercase), or the canonical extension of the detected type.</td>
+<td>File extension (lowercase) — setting it renames the file's extension.</td>
 <td><code>jpg</code></td>
 </tr><tr id="f-file.mime_type">
 <td><code class="k">file.mime_type</code><div class="lbl">MIME Type</div></td>
 <td><span class="kind">text</span></td>
-<td><span class="rw ro">read&#8209;only</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">all</td>
-<td>MIME type derived from the detected file type.</td>
+<td>MIME type — on images, setting it transcodes to that format (image/jpeg, image/png, image/webp, image/tiff, image/gif) and renames the extension.</td>
 <td><code>image/jpeg</code></td>
 </tr><tr id="f-file.permissions">
 <td><code class="k">file.permissions</code><div class="lbl">Permissions</div></td>
 <td><span class="kind">text</span></td>
-<td><span class="rw ro">read&#8209;only</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">all</td>
-<td>Access flags: 'Read &amp; Write' or 'Read-only' plus attributes (hidden, system, archive, compressed, encrypted, reparse point).</td>
+<td>Access flags — set via 'Read &amp; Write, hidden, archive' lists, '+hidden -archive' toggles (Windows) or octal modes like 644 (Unix).</td>
 <td><code>Read &amp; Write, archive</code></td>
 </tr><tr id="f-file.readonly">
 <td><code class="k">file.readonly</code><div class="lbl">Read-Only</div></td>
 <td><span class="kind">boolean</span></td>
-<td><span class="rw ro">read&#8209;only</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">all</td>
-<td>Whether the read-only attribute is set. Note: this says nothing about ACLs.</td>
+<td>Whether the read-only attribute is set — setting it toggles the flag. Note: this says nothing about ACLs.</td>
 <td><code>false</code></td>
 </tr></tbody></table></section><section class="ns" id="ns-image">
 <h2><span class="nsbadge" style="--c:#f0a0be">image</span> <span class="nscount">7 fields</span></h2>
@@ -274,51 +274,51 @@ footer {
 <tbody><tr id="f-image.width">
 <td><code class="k">image.width</code><div class="lbl">Image Width</div></td>
 <td><span class="kind">integer</span></td>
-<td><span class="rw ro">read&#8209;only</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">jpeg, png, webp, tiff, gif</td>
-<td>Pixel width, parsed from the image header.</td>
+<td>Pixel width — setting resizes and re-encodes the image (aspect kept when height unset; lossy for JPEG/WebP, drops embedded metadata).</td>
 <td><code>4000</code></td>
 </tr><tr id="f-image.height">
 <td><code class="k">image.height</code><div class="lbl">Image Height</div></td>
 <td><span class="kind">integer</span></td>
-<td><span class="rw ro">read&#8209;only</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">jpeg, png, webp, tiff, gif</td>
-<td>Pixel height, parsed from the image header.</td>
+<td>Pixel height — setting resizes and re-encodes the image (aspect kept when width unset; lossy for JPEG/WebP, drops embedded metadata).</td>
 <td><code>3000</code></td>
 </tr><tr id="f-image.megapixels">
 <td><code class="k">image.megapixels</code><div class="lbl">Megapixels</div></td>
 <td><span class="kind">decimal</span></td>
-<td><span class="rw ro">read&#8209;only</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">jpeg, png, webp, tiff, gif</td>
-<td>width × height in megapixels.</td>
+<td>width × height in megapixels — setting resizes to that pixel count, keeping the aspect ratio.</td>
 <td><code>12.0</code></td>
 </tr><tr id="f-image.bit_depth">
 <td><code class="k">image.bit_depth</code><div class="lbl">Bit Depth</div></td>
 <td><span class="kind">text</span></td>
-<td><span class="rw ro">read&#8209;only</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">jpeg, png, webp, tiff, gif</td>
-<td>Bits per sample/channel (per-channel list when they differ).</td>
+<td>Bits per channel — set to 8 or 16 (16-bit needs PNG/TIFF; JPEG/GIF/WebP stay 8).</td>
 <td><code>8</code></td>
 </tr><tr id="f-image.color_type">
 <td><code class="k">image.color_type</code><div class="lbl">Color Type</div></td>
 <td><span class="kind">text</span></td>
-<td><span class="rw ro">read&#8209;only</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">jpeg, png, webp, tiff, gif</td>
-<td>Color model of the pixel data (e.g. RGB, RGBA, Indexed, YCbCr, CMYK).</td>
+<td>Color model — set to grayscale, grayscale + alpha, rgb, rgba or indexed (re-encodes; alpha drops on JPEG).</td>
 <td><code>RGBA</code></td>
 </tr><tr id="f-image.interlace">
 <td><code class="k">image.interlace</code><div class="lbl">Interlace</div></td>
 <td><span class="kind">text</span></td>
-<td><span class="rw ro">read&#8209;only</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">jpeg, png, webp, tiff, gif</td>
-<td>Interlacing: 'Non-Interlaced', 'Adam7' (PNG), 'Progressive' (JPEG), 'Interlaced' (GIF), 'Chunky/Planar' (TIFF).</td>
+<td>Interlacing — 'progressive/interlaced' or 'baseline/non-interlaced' (JPEG: progressive scans; GIF: interlaced flag; PNG Adam7 not encodable).</td>
 <td><code>Non-Interlaced</code></td>
 </tr><tr id="f-image.compression">
 <td><code class="k">image.compression</code><div class="lbl">Compression</div></td>
 <td><span class="kind">text</span></td>
-<td><span class="rw ro">read&#8209;only</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">jpeg, png, webp, tiff, gif</td>
-<td>Compression scheme of the pixel data (e.g. 'JPEG (baseline)', 'Deflate', 'VP8 (lossy)', 'LZW').</td>
+<td>Compression — PNG: fast/default/best/uncompressed (or 0-9); JPEG: quality 1-100.</td>
 <td><code>Deflate</code></td>
 </tr></tbody></table></section><section class="ns" id="ns-exif">
 <h2><span class="nsbadge" style="--c:#3fd5ba">exif</span> <span class="nscount">22 fields</span></h2>
@@ -632,9 +632,9 @@ footer {
 </tr><tr id="f-pdf.version">
 <td><code class="k">pdf.version</code><div class="lbl">PDF Version</div></td>
 <td><span class="kind">text</span></td>
-<td><span class="rw ro">read&#8209;only</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">pdf</td>
-<td>PDF specification version declared in the file header.</td>
+<td>PDF specification version declared in the file header (%PDF-x.y).</td>
 <td><code>1.7</code></td>
 </tr><tr id="f-pdf.encrypted">
 <td><code class="k">pdf.encrypted</code><div class="lbl">Encrypted</div></td>
@@ -651,10 +651,10 @@ footer {
 <tbody><tr id="f-xmp.packet">
 <td><code class="k">xmp.packet</code><div class="lbl">XMP Packet</div></td>
 <td><span class="kind">raw</span></td>
-<td><span class="rw ro">read&#8209;only</span></td>
-<td class="dim">pdf</td>
-<td>Raw XMP metadata stream embedded in the file (read-only for now).</td>
-<td>—</td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">jpeg, png, webp, pdf</td>
+<td>Raw XMP metadata packet — set to inject/replace it, remove to strip it. JPEG: APP1 segment, WebP: XMP chunk, PNG: XML:com.adobe.xmp iTXt, PDF: catalog Metadata stream.</td>
+<td><code>&lt;x:xmpmeta xmlns:x=&quot;adobe:ns:meta/&quot;&gt;&lt;rdf:RDF/&gt;&lt;/x:xmpmeta&gt;</code></td>
 </tr></tbody></table></section><section class="ns" id="ns-audio">
 <h2><span class="nsbadge" style="--c:#78c8f5">audio</span> <span class="nscount">23 fields</span></h2>
 <p class="blurb">Audio tags via lofty — ID3v2, Vorbis comments, MP4 ilst, RIFF INFO.</p>
@@ -1023,14 +1023,14 @@ footer {
 </tr><tr id="f-office.application">
 <td><code class="k">office.application</code><div class="lbl">Application</div></td>
 <td><span class="kind">text</span></td>
-<td><span class="rw ro">read&#8209;only</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">office</td>
 <td>Application that created the file (app.xml / meta:generator).</td>
 <td><code>Microsoft Office Word</code></td>
 </tr><tr id="f-office.company">
 <td><code class="k">office.company</code><div class="lbl">Company</div></td>
 <td><span class="kind">text</span></td>
-<td><span class="rw ro">read&#8209;only</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">office</td>
 <td>Company name (app.xml, OOXML only).</td>
 <td>—</td>
@@ -1232,63 +1232,63 @@ footer {
 <tbody><tr id="f-font.family">
 <td><code class="k">font.family</code><div class="lbl">Font Family</div></td>
 <td><span class="kind">text</span></td>
-<td><span class="rw ro">read&#8209;only</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">font</td>
-<td>Typographic family name (name ID 1/16).</td>
+<td>Typographic family name (name IDs 16 and 1 are written together).</td>
 <td><code>Segoe UI</code></td>
 </tr><tr id="f-font.subfamily">
 <td><code class="k">font.subfamily</code><div class="lbl">Subfamily</div></td>
 <td><span class="kind">text</span></td>
-<td><span class="rw ro">read&#8209;only</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">font</td>
-<td>Style within the family (name ID 2/17).</td>
+<td>Style within the family (name IDs 17 and 2).</td>
 <td><code>Regular</code></td>
 </tr><tr id="f-font.full_name">
 <td><code class="k">font.full_name</code><div class="lbl">Full Name</div></td>
 <td><span class="kind">text</span></td>
-<td><span class="rw ro">read&#8209;only</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">font</td>
 <td>Full font name (name ID 4).</td>
 <td><code>Segoe UI Regular</code></td>
 </tr><tr id="f-font.postscript_name">
 <td><code class="k">font.postscript_name</code><div class="lbl">PostScript Name</div></td>
 <td><span class="kind">text</span></td>
-<td><span class="rw ro">read&#8209;only</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">font</td>
 <td>PostScript name (name ID 6).</td>
 <td><code>SegoeUI</code></td>
 </tr><tr id="f-font.version">
 <td><code class="k">font.version</code><div class="lbl">Version</div></td>
 <td><span class="kind">text</span></td>
-<td><span class="rw ro">read&#8209;only</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">font</td>
 <td>Version string (name ID 5).</td>
 <td><code>Version 5.62</code></td>
 </tr><tr id="f-font.copyright">
 <td><code class="k">font.copyright</code><div class="lbl">Copyright</div></td>
 <td><span class="kind">text</span></td>
-<td><span class="rw ro">read&#8209;only</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">font</td>
 <td>Copyright notice (name ID 0).</td>
 <td>—</td>
 </tr><tr id="f-font.designer">
 <td><code class="k">font.designer</code><div class="lbl">Designer</div></td>
 <td><span class="kind">text</span></td>
-<td><span class="rw ro">read&#8209;only</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">font</td>
 <td>Designer (name ID 9).</td>
 <td>—</td>
 </tr><tr id="f-font.vendor">
 <td><code class="k">font.vendor</code><div class="lbl">Vendor</div></td>
 <td><span class="kind">text</span></td>
-<td><span class="rw ro">read&#8209;only</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">font</td>
 <td>Manufacturer/vendor (name ID 8).</td>
 <td><code>Microsoft Corporation</code></td>
 </tr><tr id="f-font.description">
 <td><code class="k">font.description</code><div class="lbl">Description</div></td>
 <td><span class="kind">text</span></td>
-<td><span class="rw ro">read&#8209;only</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">font</td>
 <td>Description (name ID 10).</td>
 <td>—</td>
@@ -1335,23 +1335,23 @@ footer {
 </tr><tr id="f-svg.width">
 <td><code class="k">svg.width</code><div class="lbl">Width</div></td>
 <td><span class="kind">text</span></td>
-<td><span class="rw ro">read&#8209;only</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">svg</td>
-<td>Declared width attribute.</td>
+<td>Declared width attribute on the root element.</td>
 <td><code>640</code></td>
 </tr><tr id="f-svg.height">
 <td><code class="k">svg.height</code><div class="lbl">Height</div></td>
 <td><span class="kind">text</span></td>
-<td><span class="rw ro">read&#8209;only</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">svg</td>
-<td>Declared height attribute.</td>
+<td>Declared height attribute on the root element.</td>
 <td><code>480</code></td>
 </tr><tr id="f-svg.viewbox">
 <td><code class="k">svg.viewbox</code><div class="lbl">ViewBox</div></td>
 <td><span class="kind">text</span></td>
-<td><span class="rw ro">read&#8209;only</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">svg</td>
-<td>viewBox attribute value.</td>
+<td>viewBox attribute value on the root element.</td>
 <td><code>0 0 640 480</code></td>
 </tr></tbody></table></section><section class="ns" id="ns-fs">
 <h2><span class="nsbadge" style="--c:#8caad2">fs</span> <span class="nscount">3 fields</span></h2>
@@ -2047,97 +2047,97 @@ metaedit set file --set k=v --dry-run --json</pre>
     "writable": true
   },
   {
-    "description": "Base name of the file, including extension.",
+    "description": "Base name of the file, including extension — setting it renames the file.",
     "example": "photo.jpg",
     "key": "file.name",
     "kinds": [],
     "label": "File Name",
     "namespace": "file",
     "value_kind": "text",
-    "writable": false
+    "writable": true
   },
   {
-    "description": "Parent directory of the file.",
+    "description": "Parent directory of the file — setting it moves the file there.",
     "example": "C:/Pictures",
     "key": "file.directory",
     "kinds": [],
     "label": "Directory",
     "namespace": "file",
     "value_kind": "text",
-    "writable": false
+    "writable": true
   },
   {
-    "description": "Human-readable file size.",
+    "description": "Human-readable file size — setting it truncates/zero-extends (accepts '1.2 MB' style values).",
     "example": "1.2 MB",
     "key": "file.size",
     "kinds": [],
     "label": "File Size",
     "namespace": "file",
     "value_kind": "text",
-    "writable": false
+    "writable": true
   },
   {
-    "description": "Exact file size in bytes.",
+    "description": "Exact file size in bytes — setting truncates or zero-extends the file.",
     "example": "1258291",
     "key": "file.size_bytes",
     "kinds": [],
     "label": "File Size (bytes)",
     "namespace": "file",
     "value_kind": "integer",
-    "writable": false
+    "writable": true
   },
   {
-    "description": "Detected container type (magic bytes first, then extension).",
+    "description": "Detected container type — on images, setting it transcodes to that format (jpeg, png, webp, tiff, gif) and renames the extension.",
     "example": "JPEG",
     "key": "file.type",
     "kinds": [],
     "label": "File Type",
     "namespace": "file",
     "value_kind": "text",
-    "writable": false
+    "writable": true
   },
   {
-    "description": "File extension (lowercase), or the canonical extension of the detected type.",
+    "description": "File extension (lowercase) — setting it renames the file's extension.",
     "example": "jpg",
     "key": "file.extension",
     "kinds": [],
     "label": "File Extension",
     "namespace": "file",
     "value_kind": "text",
-    "writable": false
+    "writable": true
   },
   {
-    "description": "MIME type derived from the detected file type.",
+    "description": "MIME type — on images, setting it transcodes to that format (image/jpeg, image/png, image/webp, image/tiff, image/gif) and renames the extension.",
     "example": "image/jpeg",
     "key": "file.mime_type",
     "kinds": [],
     "label": "MIME Type",
     "namespace": "file",
     "value_kind": "text",
-    "writable": false
+    "writable": true
   },
   {
-    "description": "Access flags: 'Read & Write' or 'Read-only' plus attributes (hidden, system, archive, compressed, encrypted, reparse point).",
+    "description": "Access flags — set via 'Read & Write, hidden, archive' lists, '+hidden -archive' toggles (Windows) or octal modes like 644 (Unix).",
     "example": "Read & Write, archive",
     "key": "file.permissions",
     "kinds": [],
     "label": "Permissions",
     "namespace": "file",
     "value_kind": "text",
-    "writable": false
+    "writable": true
   },
   {
-    "description": "Whether the read-only attribute is set. Note: this says nothing about ACLs.",
+    "description": "Whether the read-only attribute is set — setting it toggles the flag. Note: this says nothing about ACLs.",
     "example": "false",
     "key": "file.readonly",
     "kinds": [],
     "label": "Read-Only",
     "namespace": "file",
     "value_kind": "boolean",
-    "writable": false
+    "writable": true
   },
   {
-    "description": "Pixel width, parsed from the image header.",
+    "description": "Pixel width — setting resizes and re-encodes the image (aspect kept when height unset; lossy for JPEG/WebP, drops embedded metadata).",
     "example": "4000",
     "key": "image.width",
     "kinds": [
@@ -2150,10 +2150,10 @@ metaedit set file --set k=v --dry-run --json</pre>
     "label": "Image Width",
     "namespace": "image",
     "value_kind": "integer",
-    "writable": false
+    "writable": true
   },
   {
-    "description": "Pixel height, parsed from the image header.",
+    "description": "Pixel height — setting resizes and re-encodes the image (aspect kept when width unset; lossy for JPEG/WebP, drops embedded metadata).",
     "example": "3000",
     "key": "image.height",
     "kinds": [
@@ -2166,10 +2166,10 @@ metaedit set file --set k=v --dry-run --json</pre>
     "label": "Image Height",
     "namespace": "image",
     "value_kind": "integer",
-    "writable": false
+    "writable": true
   },
   {
-    "description": "width × height in megapixels.",
+    "description": "width × height in megapixels — setting resizes to that pixel count, keeping the aspect ratio.",
     "example": "12.0",
     "key": "image.megapixels",
     "kinds": [
@@ -2182,10 +2182,10 @@ metaedit set file --set k=v --dry-run --json</pre>
     "label": "Megapixels",
     "namespace": "image",
     "value_kind": "decimal",
-    "writable": false
+    "writable": true
   },
   {
-    "description": "Bits per sample/channel (per-channel list when they differ).",
+    "description": "Bits per channel — set to 8 or 16 (16-bit needs PNG/TIFF; JPEG/GIF/WebP stay 8).",
     "example": "8",
     "key": "image.bit_depth",
     "kinds": [
@@ -2198,10 +2198,10 @@ metaedit set file --set k=v --dry-run --json</pre>
     "label": "Bit Depth",
     "namespace": "image",
     "value_kind": "text",
-    "writable": false
+    "writable": true
   },
   {
-    "description": "Color model of the pixel data (e.g. RGB, RGBA, Indexed, YCbCr, CMYK).",
+    "description": "Color model — set to grayscale, grayscale + alpha, rgb, rgba or indexed (re-encodes; alpha drops on JPEG).",
     "example": "RGBA",
     "key": "image.color_type",
     "kinds": [
@@ -2214,10 +2214,10 @@ metaedit set file --set k=v --dry-run --json</pre>
     "label": "Color Type",
     "namespace": "image",
     "value_kind": "text",
-    "writable": false
+    "writable": true
   },
   {
-    "description": "Interlacing: 'Non-Interlaced', 'Adam7' (PNG), 'Progressive' (JPEG), 'Interlaced' (GIF), 'Chunky/Planar' (TIFF).",
+    "description": "Interlacing — 'progressive/interlaced' or 'baseline/non-interlaced' (JPEG: progressive scans; GIF: interlaced flag; PNG Adam7 not encodable).",
     "example": "Non-Interlaced",
     "key": "image.interlace",
     "kinds": [
@@ -2230,10 +2230,10 @@ metaedit set file --set k=v --dry-run --json</pre>
     "label": "Interlace",
     "namespace": "image",
     "value_kind": "text",
-    "writable": false
+    "writable": true
   },
   {
-    "description": "Compression scheme of the pixel data (e.g. 'JPEG (baseline)', 'Deflate', 'VP8 (lossy)', 'LZW').",
+    "description": "Compression — PNG: fast/default/best/uncompressed (or 0-9); JPEG: quality 1-100.",
     "example": "Deflate",
     "key": "image.compression",
     "kinds": [
@@ -2246,7 +2246,7 @@ metaedit set file --set k=v --dry-run --json</pre>
     "label": "Compression",
     "namespace": "image",
     "value_kind": "text",
-    "writable": false
+    "writable": true
   },
   {
     "description": "Number of pages in the document.",
@@ -2261,7 +2261,7 @@ metaedit set file --set k=v --dry-run --json</pre>
     "writable": false
   },
   {
-    "description": "PDF specification version declared in the file header.",
+    "description": "PDF specification version declared in the file header (%PDF-x.y).",
     "example": "1.7",
     "key": "pdf.version",
     "kinds": [
@@ -2270,7 +2270,7 @@ metaedit set file --set k=v --dry-run --json</pre>
     "label": "PDF Version",
     "namespace": "pdf",
     "value_kind": "text",
-    "writable": false
+    "writable": true
   },
   {
     "description": "Whether the document is password-protected/encrypted.",
@@ -2285,16 +2285,19 @@ metaedit set file --set k=v --dry-run --json</pre>
     "writable": false
   },
   {
-    "description": "Raw XMP metadata stream embedded in the file (read-only for now).",
-    "example": null,
+    "description": "Raw XMP metadata packet — set to inject/replace it, remove to strip it. JPEG: APP1 segment, WebP: XMP chunk, PNG: XML:com.adobe.xmp iTXt, PDF: catalog Metadata stream.",
+    "example": "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF/></x:xmpmeta>",
     "key": "xmp.packet",
     "kinds": [
+      "jpeg",
+      "png",
+      "webp",
       "pdf"
     ],
     "label": "XMP Packet",
     "namespace": "xmp",
     "value_kind": "raw",
-    "writable": false
+    "writable": true
   },
   {
     "description": "Track title (ID3 TIT2 / Vorbis TITLE / MP4 ©nam).",
@@ -3030,7 +3033,7 @@ metaedit set file --set k=v --dry-run --json</pre>
     "label": "Application",
     "namespace": "office",
     "value_kind": "text",
-    "writable": false
+    "writable": true
   },
   {
     "description": "Company name (app.xml, OOXML only).",
@@ -3042,7 +3045,7 @@ metaedit set file --set k=v --dry-run --json</pre>
     "label": "Company",
     "namespace": "office",
     "value_kind": "text",
-    "writable": false
+    "writable": true
   },
   {
     "description": "dc:title in the OPF package document.",
@@ -3355,7 +3358,7 @@ metaedit set file --set k=v --dry-run --json</pre>
     "writable": false
   },
   {
-    "description": "Typographic family name (name ID 1/16).",
+    "description": "Typographic family name (name IDs 16 and 1 are written together).",
     "example": "Segoe UI",
     "key": "font.family",
     "kinds": [
@@ -3364,10 +3367,10 @@ metaedit set file --set k=v --dry-run --json</pre>
     "label": "Font Family",
     "namespace": "font",
     "value_kind": "text",
-    "writable": false
+    "writable": true
   },
   {
-    "description": "Style within the family (name ID 2/17).",
+    "description": "Style within the family (name IDs 17 and 2).",
     "example": "Regular",
     "key": "font.subfamily",
     "kinds": [
@@ -3376,7 +3379,7 @@ metaedit set file --set k=v --dry-run --json</pre>
     "label": "Subfamily",
     "namespace": "font",
     "value_kind": "text",
-    "writable": false
+    "writable": true
   },
   {
     "description": "Full font name (name ID 4).",
@@ -3388,7 +3391,7 @@ metaedit set file --set k=v --dry-run --json</pre>
     "label": "Full Name",
     "namespace": "font",
     "value_kind": "text",
-    "writable": false
+    "writable": true
   },
   {
     "description": "PostScript name (name ID 6).",
@@ -3400,7 +3403,7 @@ metaedit set file --set k=v --dry-run --json</pre>
     "label": "PostScript Name",
     "namespace": "font",
     "value_kind": "text",
-    "writable": false
+    "writable": true
   },
   {
     "description": "Version string (name ID 5).",
@@ -3412,7 +3415,7 @@ metaedit set file --set k=v --dry-run --json</pre>
     "label": "Version",
     "namespace": "font",
     "value_kind": "text",
-    "writable": false
+    "writable": true
   },
   {
     "description": "Copyright notice (name ID 0).",
@@ -3424,7 +3427,7 @@ metaedit set file --set k=v --dry-run --json</pre>
     "label": "Copyright",
     "namespace": "font",
     "value_kind": "text",
-    "writable": false
+    "writable": true
   },
   {
     "description": "Designer (name ID 9).",
@@ -3436,7 +3439,7 @@ metaedit set file --set k=v --dry-run --json</pre>
     "label": "Designer",
     "namespace": "font",
     "value_kind": "text",
-    "writable": false
+    "writable": true
   },
   {
     "description": "Manufacturer/vendor (name ID 8).",
@@ -3448,7 +3451,7 @@ metaedit set file --set k=v --dry-run --json</pre>
     "label": "Vendor",
     "namespace": "font",
     "value_kind": "text",
-    "writable": false
+    "writable": true
   },
   {
     "description": "Description (name ID 10).",
@@ -3460,7 +3463,7 @@ metaedit set file --set k=v --dry-run --json</pre>
     "label": "Description",
     "namespace": "font",
     "value_kind": "text",
-    "writable": false
+    "writable": true
   },
   {
     "description": "Design units per em (head table).",
@@ -3523,7 +3526,7 @@ metaedit set file --set k=v --dry-run --json</pre>
     "writable": true
   },
   {
-    "description": "Declared width attribute.",
+    "description": "Declared width attribute on the root element.",
     "example": "640",
     "key": "svg.width",
     "kinds": [
@@ -3532,10 +3535,10 @@ metaedit set file --set k=v --dry-run --json</pre>
     "label": "Width",
     "namespace": "svg",
     "value_kind": "text",
-    "writable": false
+    "writable": true
   },
   {
-    "description": "Declared height attribute.",
+    "description": "Declared height attribute on the root element.",
     "example": "480",
     "key": "svg.height",
     "kinds": [
@@ -3544,10 +3547,10 @@ metaedit set file --set k=v --dry-run --json</pre>
     "label": "Height",
     "namespace": "svg",
     "value_kind": "text",
-    "writable": false
+    "writable": true
   },
   {
-    "description": "viewBox attribute value.",
+    "description": "viewBox attribute value on the root element.",
     "example": "0 0 640 480",
     "key": "svg.viewbox",
     "kinds": [
@@ -3556,7 +3559,7 @@ metaedit set file --set k=v --dry-run --json</pre>
     "label": "ViewBox",
     "namespace": "svg",
     "value_kind": "text",
-    "writable": false
+    "writable": true
   }
 ]</script>
   <pre><button class="copy">copy</button>document.getElementById('field-registry').textContent</pre>

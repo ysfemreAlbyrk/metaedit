@@ -114,17 +114,18 @@ Shortcuts: `Ctrl+O` open · `Ctrl+S` save · `Ctrl+Z` undo · `Ctrl+W` close tab
 | `office.*` | ✅ | title, author, company, last_modified_by, revision… (DOCX/XLSX/PPTX, ODT/ODS/ODP) |
 | `epub.*` | ✅ | title, author, publisher, language, description, subject… (OPF dc:\*) |
 | `archive.*` | mixed | zip comment ✅; RAR/7z facts read-only (member counts, solid, encryption) |
-| `font.*` | ✅ | family, subfamily, copyright, designer, version… (TTF/OTF/TTC name table) |
-| `svg.*` | ✅ | title, description, dc:creator/publisher/date… |
+| `font.*` | mixed | family, subfamily, copyright, designer, version… rewritten in the sfnt `name` table with checksum fixups; units_per_em/format are structural |
+| `svg.*` | ✅ | title, description, dc:creator, **width/height/viewBox** on the root element |
 | `fs.*` | ✅ | modified, accessed, created (SetFileTime on Windows) |
-| `file.*` | mixed | name/directory/extension **rename & move** the file; readonly toggles the attribute; size_bytes truncates/zero-extends. type/mime_type/permissions are computed |
-| `image.*` | mixed | width/height **resize and re-encode** the image (aspect kept when one side unset); bit_depth/color_type/interlace/compression are computed |
+| `file.*` | ✅ | name/directory/extension **rename & move** the file; readonly/permissions toggle OS attributes; size_bytes/size truncate/zero-extend; **type/mime_type transcode** the image (PNG↔JPEG↔WebP↔TIFF↔GIF, auto-renames the extension) |
+| `image.*` | ✅ | width/height/megapixels **resize and re-encode** (aspect kept); color_type converts RGBA↔RGB↔grayscale; bit_depth 8↔16 (PNG/TIFF); compression sets PNG level / JPEG quality; interlace toggles JPEG progressive / GIF interlaced |
 | `pe.*` | read-only | machine, subsystem, image_type, VERSIONINFO strings… (EXE/DLL) |
 | `xmp.*` | ✅ | raw XMP packet — JPEG APP1, WebP `XMP ` chunk, PNG `XML:com.adobe.xmp` iTXt, PDF catalog Metadata stream |
 
-Truly computed fields (mime_type, megapixels, PE headers…) are shown and
-exported but can't be edited — everything else, including former read-only
-fields like `file.name` and `image.width`, is writable.
+`pdf.version` rewrites the `%PDF-x.y` header; `office.application`/`company`
+write `docProps/app.xml` / `meta:generator`. Genuinely computed fields
+(audio/video stream facts, archive geometry, PE headers, pdf.page_count,
+pdf.encrypted) are shown and exported but not editable.
 
 ## For AI agents
 

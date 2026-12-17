@@ -185,7 +185,29 @@ fn docx_rejects_readonly_and_bad_values() {
 }
 
 #[test]
-fn docx_readonly_outcome_via_provider() {
+fn docx_app_xml_part_roundtrip() {
+    let dir = workdir("docxapp");
+    let file = dir.join("p.docx");
+    std::fs::write(&file, docx_bytes()).unwrap();
+
+    // app.xml fields write to a different package part than core.xml.
+    let report = set(
+        &file,
+        vec![
+            FieldEdit { key: "office.application".into(), value: Some("metaedit".into()) },
+            FieldEdit { key: "office.company".into(), value: Some("Cognition".into()) },
+        ],
+    );
+    assert!(report.ok(), "outcomes: {:?}", report.outcomes);
+    let insp = inspect(&file).unwrap();
+    assert_eq!(field(&insp, "office.application"), Some("metaedit"));
+    assert_eq!(field(&insp, "office.company"), Some("Cognition"));
+    // core.xml untouched
+    assert_eq!(field(&insp, "office.title"), Some("Quarterly Report"));
+}
+
+#[test]
+fn docx_provider_failures() {
     let dir = workdir("docxprov");
     let file = dir.join("p.docx");
     std::fs::write(&file, docx_bytes()).unwrap();
@@ -195,8 +217,6 @@ fn docx_readonly_outcome_via_provider() {
     let (_, outcomes) = metaedit_core::providers::office::apply(
         &bytes,
         &[
-            FieldEdit { key: "office.application".into(), value: Some("x".into()) },
-            FieldEdit { key: "office.company".into(), value: None },
             FieldEdit { key: "office.unknown".into(), value: Some("x".into()) },
             FieldEdit { key: "pdf.title".into(), value: Some("x".into()) },
         ],
@@ -230,12 +250,15 @@ fn odt_read_and_roundtrip() {
             FieldEdit { key: "office.keywords".into(), value: Some("x, y, z".into()) },
             FieldEdit { key: "office.subject".into(), value: None },
             FieldEdit { key: "office.modified".into(), value: Some("2024-04-01 12:00:00".into()) },
+            // meta:generator lives in the same meta.xml member
+            FieldEdit { key: "office.application".into(), value: Some("metaedit/0.3".into()) },
         ],
     );
     assert!(report.ok(), "outcomes: {:?}", report.outcomes);
 
     let insp = inspect(&file).unwrap();
     assert_eq!(field(&insp, "office.title"), Some("Meeting Notes"));
+    assert_eq!(field(&insp, "office.application"), Some("metaedit/0.3"));
     assert_eq!(field(&insp, "office.creator"), Some("Dana"));
     assert_eq!(field(&insp, "office.keywords"), Some("x, y, z"));
     assert_eq!(field(&insp, "office.subject"), None);

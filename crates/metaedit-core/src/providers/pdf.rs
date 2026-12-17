@@ -154,7 +154,7 @@ pub fn read(path: &Path) -> Result<Vec<MetaField>> {
         example: None,
         exif_ifd: None,
     });
-    fields.push(MetaField {
+    let mut version_field = MetaField {
         key: "pdf.version".into(),
         namespace: "pdf".into(),
         label: "PDF Version".into(),
@@ -165,7 +165,12 @@ pub fn read(path: &Path) -> Result<Vec<MetaField>> {
         description: Some("PDF specification version.".into()),
         example: None,
         exif_ifd: None,
-    });
+    };
+    if let Some(spec) = schema::field_spec("pdf.version") {
+        version_field.writable = spec.writable;
+        version_field.description = Some(spec.description.into());
+    }
+    fields.push(version_field);
     fields.push(MetaField {
         key: "pdf.encrypted".into(),
         namespace: "pdf".into(),
@@ -229,11 +234,22 @@ pub fn apply(bytes: &[u8], edits: &[FieldEdit]) -> Result<(Vec<u8>, Vec<FieldOut
         }
     };
 
+    let mut patched_version: Option<String> = None;
     for edit in edits {
         // The XMP packet lives in the catalog's Metadata stream, not in
         // the Info dictionary — handle it separately.
         if edit.key == "xmp.packet" {
             outcomes.push(apply_xmp(&mut doc, edit));
+            continue;
+        }
+        // The declared PDF version lives in the %PDF-x.y header, not in
+        // Info. Collected here; patched into the bytes after save.
+        if edit.key == "pdf.version" {
+            let (o, v) = apply_version(&doc, edit);
+            if matches!(o.status, FieldStatus::Applied) {
+                patched_version = v;
+            }
+            outcomes.push(o);
             continue;
         }
         let Some(name) = info_key_for_field(&edit.key) else {
@@ -318,7 +334,68 @@ pub fn apply(bytes: &[u8], edits: &[FieldEdit]) -> Result<(Vec<u8>, Vec<FieldOut
     doc.save_modern(&mut out).map_err(|e| {
         MetaError::new(ErrorCode::WriteFailed, format!("cannot serialize PDF: {e}"))
     })?;
+    if let Some(v) = patched_version {
+        patch_header_version(&mut out, &v);
+    }
     Ok((out, outcomes))
+}
+
+/// `pdf.version` → the `%PDF-x.y` header. Returns the outcome plus the
+/// validated version string to byte-patch into the output (lopdf's
+/// `save_modern` force-bumps the declared version to ≥1.5 because it emits
+/// object streams, so we patch the header after serialization instead).
+fn apply_version(doc: &lopdf::Document, edit: &FieldEdit) -> (FieldOutcome, Option<String>) {
+    let old = Some(doc.version.clone());
+    let fail = |msg: &str, new: Option<String>| {
+        (
+            FieldOutcome {
+                key: edit.key.clone(),
+                status: FieldStatus::Failed,
+                old: old.clone(),
+                new,
+                message: Some(msg.to_string()),
+            },
+            None,
+        )
+    };
+    let Some(v) = edit.value.as_deref() else {
+        return fail("pdf.version cannot be removed", None);
+    };
+    let v = v.trim().strip_prefix("%PDF-").unwrap_or(v.trim());
+    if !matches!(v, "1.0" | "1.1" | "1.2" | "1.3" | "1.4" | "1.5" | "1.6" | "1.7" | "2.0") {
+        return fail("version must be one of 1.0–1.7 or 2.0", edit.value.clone());
+    }
+    let status = if v == doc.version {
+        FieldStatus::Unchanged
+    } else {
+        FieldStatus::Applied
+    };
+    (
+        FieldOutcome {
+            key: edit.key.clone(),
+            status,
+            old,
+            new: Some(v.to_string()),
+            message: None,
+        },
+        Some(v.to_string()),
+    )
+}
+
+/// Rewrite the `%PDF-x.y` header line in-place (the version is always
+/// `digit.digit`, fixed-width).
+fn patch_header_version(out: &mut [u8], version: &str) {
+    if !out.starts_with(b"%PDF-") {
+        return;
+    }
+    let mut i = 5;
+    while i < out.len() && !matches!(out[i], b'\r' | b'\n' | b' ') {
+        i += 1;
+    }
+    // Header version is 3 bytes ("1.7", "2.0"); only patch same-width.
+    if i - 5 == version.len() {
+        out[5..i].copy_from_slice(version.as_bytes());
+    }
 }
 
 /// Replace, create or remove the catalog's XMP `/Metadata` stream.

@@ -78,6 +78,8 @@ struct ElemSpan {
 
 #[derive(Default)]
 struct SvgSpans {
+    /// `<svg ...>` open-tag byte range (`<` through `>`).
+    root_tag: Option<Range<usize>>,
     /// Byte offset just after `>` of the `<svg ...>` open tag.
     root_open_end: Option<usize>,
     /// `<svg .../>` span when the root is self-closing.
@@ -133,7 +135,9 @@ fn locate_svg_mode(text: &str, strict: bool) -> Result<SvgSpans> {
                 if depth == 0 {
                     depth = 1;
                     if local == "svg" {
-                        s.root_open_end = Some(reader.buffer_position() as usize);
+                        let end = reader.buffer_position() as usize;
+                        s.root_tag = Some(pos..end);
+                        s.root_open_end = Some(end);
                         s.width = attr_value(&e, "width");
                         s.height = attr_value(&e, "height");
                         s.viewbox = attr_value(&e, "viewBox");
@@ -202,6 +206,7 @@ fn locate_svg_mode(text: &str, strict: bool) -> Result<SvgSpans> {
                 if depth == 0 {
                     if local == "svg" {
                         s.root_empty = Some(pos..end);
+                        s.root_tag = Some(pos..end);
                         s.width = attr_value(&e, "width");
                         s.height = attr_value(&e, "height");
                         s.viewbox = attr_value(&e, "viewBox");
@@ -330,6 +335,87 @@ fn patch_leaf(
     Ok(outcome(edit, FieldStatus::Applied, old, None))
 }
 
+/// Locate `name="value"` inside a tag's text: returns
+/// (name_start, value_start, value_end) as offsets within `tag`.
+fn find_attr(tag: &str, name: &str) -> Option<(usize, usize, usize)> {
+    let tb = tag.as_bytes();
+    let nb = name.as_bytes();
+    let mut i = 0usize;
+    while i + nb.len() <= tb.len() {
+        if &tb[i..i + nb.len()] == nb && i > 0 && tb[i - 1].is_ascii_whitespace() {
+            let mut j = i + nb.len();
+            while j < tb.len() && tb[j].is_ascii_whitespace() {
+                j += 1;
+            }
+            if j < tb.len() && tb[j] == b'=' {
+                j += 1;
+                while j < tb.len() && tb[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+                if j < tb.len() && (tb[j] == b'"' || tb[j] == b'\'') {
+                    let q = tb[j];
+                    let vs = j + 1;
+                    let mut ve = vs;
+                    while ve < tb.len() && tb[ve] != q {
+                        ve += 1;
+                    }
+                    if ve < tb.len() {
+                        return Some((i, vs, ve));
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Patch a root `<svg>` attribute (width/height/viewBox): rewrite the quoted
+/// value, drop the attribute, or insert it before `>`/`/>`.
+fn patch_root_attr(
+    xml: &mut String,
+    s: &SvgSpans,
+    attr: &str,
+    old: Option<String>,
+    edit: &FieldEdit,
+) -> Result<FieldOutcome> {
+    let Some(tag_range) = s.root_tag.clone() else {
+        return Ok(outcome(
+            edit,
+            FieldStatus::Failed,
+            old,
+            Some("no <svg> root element found".into()),
+        ));
+    };
+    if old.as_deref() == edit.value.as_deref() {
+        return Ok(outcome(edit, FieldStatus::Unchanged, old, None));
+    }
+    let tag = xml[tag_range.clone()].to_string();
+    let found = find_attr(&tag, attr);
+    match (edit.value.as_ref(), found) {
+        (None, Some((name_start, _, ve))) => {
+            // Remove ` name="…"` including its leading whitespace.
+            let start = tag_range.start + name_start - 1;
+            let end = tag_range.start + ve + 1; // past closing quote
+            xml.replace_range(start..end, "");
+            Ok(outcome(edit, FieldStatus::Removed, old, None))
+        }
+        (None, None) => Ok(outcome(edit, FieldStatus::Unchanged, old, None)),
+        (Some(v), Some((_, vs, ve))) => {
+            let range = tag_range.start + vs..tag_range.start + ve;
+            xml.replace_range(range, &esc(v));
+            Ok(outcome(edit, FieldStatus::Applied, old, None))
+        }
+        (Some(v), None) => {
+            // Insert before `>` (or `/>` for a self-closing root).
+            let insert = tag_range.end
+                - if xml[..tag_range.end].ends_with("/>") { 2 } else { 1 };
+            xml.insert_str(insert, &format!(" {attr}=\"{}\"", esc(v)));
+            Ok(outcome(edit, FieldStatus::Applied, old, None))
+        }
+    }
+}
+
 /// Patch `dc:creator` inside `<metadata>`; creates a minimal metadata block
 /// when the document lacks one entirely.
 fn patch_creator(xml: &mut String, s: &SvgSpans, edit: &FieldEdit) -> Result<FieldOutcome> {
@@ -430,6 +516,15 @@ pub fn apply(bytes: &[u8], edits: &[FieldEdit]) -> Result<(Vec<u8>, Vec<FieldOut
             "svg.title" => patch_leaf(&mut xml, &spans, "title", spans.title.as_ref(), edit),
             "svg.description" => patch_leaf(&mut xml, &spans, "desc", spans.desc.as_ref(), edit),
             "svg.creator" => patch_creator(&mut xml, &spans, edit),
+            "svg.width" => {
+                patch_root_attr(&mut xml, &spans, "width", spans.width.clone(), edit)
+            }
+            "svg.height" => {
+                patch_root_attr(&mut xml, &spans, "height", spans.height.clone(), edit)
+            }
+            "svg.viewbox" => {
+                patch_root_attr(&mut xml, &spans, "viewBox", spans.viewbox.clone(), edit)
+            }
             _ => Ok(outcome(
                 edit,
                 FieldStatus::Failed,

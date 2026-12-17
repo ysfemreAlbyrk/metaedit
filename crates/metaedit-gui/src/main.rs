@@ -290,6 +290,8 @@ struct App {
     /// last known maximized state — a change requests a repaint to clear
     /// stale swapchain frames on borderless windows
     was_maximized: bool,
+    /// DWM corner/shadow styling applied once after the window exists.
+    dwm_styled: bool,
 }
 
 fn recent_store_path() -> PathBuf {
@@ -391,6 +393,7 @@ impl App {
             preview_open: false,
             jobs: Vec::new(),
             was_maximized: false,
+            dwm_styled: false,
         };
         // `metaedit-gui <file>` opens the file straight into a tab — also the
         // hook for a future file-association.
@@ -865,18 +868,16 @@ fn title_bar(app: &App, ctx: &egui::Context) {
                 Stroke::new(1.0, theme::EDGE),
             );
             ui.horizontal(|ui| {
-                let (mrect, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
-                paint_mark(ui.painter(), mrect.center(), 7.0, 3.0, theme::BG_DEEP);
+                // Tight wordmark: mark + "meta" + accent "edit", baseline-aligned.
+                ui.spacing_mut().item_spacing.x = 3.0;
+                let (mrect, _) = ui.allocate_exact_size(vec2(15.0, 15.0), Sense::hover());
+                paint_mark(ui.painter(), mrect.center(), 7.5, 3.2, theme::BG_DEEP);
+                ui.add_space(1.0);
                 ui.label(
-                    RichText::new("meta").size(13.0).color(theme::TEXT).strong(),
+                    RichText::new("meta").size(14.0).color(theme::TEXT).strong(),
                 );
                 ui.label(
-                    RichText::new("edit").size(13.0).color(theme::ACCENT).strong(),
-                );
-                ui.label(
-                    RichText::new("— file metadata editor")
-                        .size(11.0)
-                        .color(theme::TEXT_DIM),
+                    RichText::new("edit").size(14.0).color(theme::ACCENT).strong(),
                 );
 
                 // right-aligned window controls
@@ -1141,6 +1142,10 @@ fn left_panel(app: &mut App, ctx: &egui::Context) {
         .resizable(true)
         .frame(Frame::new().fill(theme::BG_PANEL).inner_margin(egui::Margin::same(16)))
         .show(ctx, |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt("left-panel")
+                .auto_shrink([false; 2])
+                .show(ui, |ui| {
             ui.label(RichText::new("FILE").size(11.0).color(theme::TEXT_DIM).strong());
             ui.add_space(4.0);
             if let Some(doc) = app.active_doc() {
@@ -1313,7 +1318,7 @@ fn left_panel(app: &mut App, ctx: &egui::Context) {
             });
             ui.add_space(6.0);
 
-            egui::ScrollArea::vertical().show(ui, |ui| {
+            {
                 let mut restore_id = None;
                 match app.active_doc() {
                     Some(doc) if !doc.history.is_empty() => {
@@ -1334,6 +1339,7 @@ fn left_panel(app: &mut App, ctx: &egui::Context) {
                 if let Some(id) = restore_id {
                     app.do_restore(id);
                 }
+            }
             });
         });
 }
@@ -2364,10 +2370,52 @@ fn status_bar(app: &mut App, ctx: &egui::Context) {
         });
 }
 
+/// Ask DWM for rounded corners and a real drop shadow on our borderless
+/// window — Windows 11 honors DWMWA_WINDOW_CORNER_PREFERENCE; extending
+/// a 1px invisible frame margin brings the shadow back. No-op elsewhere.
+#[cfg(windows)]
+fn style_native_window(frame: &eframe::Frame) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows_sys::Win32::Graphics::Dwm::{
+        DwmExtendFrameIntoClientArea, DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE,
+        DWMWCP_ROUND,
+    };
+    use windows_sys::Win32::UI::Controls::MARGINS;
+    let Ok(handle) = frame.window_handle() else { return };
+    let RawWindowHandle::Win32(w) = handle.as_raw() else { return };
+    let hwnd = w.hwnd.get() as windows_sys::Win32::Foundation::HWND;
+    unsafe {
+        let pref: i32 = DWMWCP_ROUND;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+            &pref as *const _ as *const _,
+            std::mem::size_of::<i32>() as u32,
+        );
+        let margins = MARGINS {
+            cxLeftWidth: 1,
+            cxRightWidth: 1,
+            cyTopHeight: 1,
+            cyBottomHeight: 1,
+        };
+        let _ = DwmExtendFrameIntoClientArea(hwnd, &margins);
+    }
+}
+
+#[cfg(not(windows))]
+fn style_native_window(_frame: &eframe::Frame) {}
+
 impl eframe::App for App {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         // fold in finished background jobs first so the frame draws fresh
         self.poll_jobs(ctx);
+
+        // One-time: ask DWM for rounded corners + a real drop shadow on
+        // the borderless window (Windows 11; silently no-ops elsewhere).
+        if !self.dwm_styled {
+            self.dwm_styled = true;
+            style_native_window(frame);
+        }
 
         // Windows 11 DWM quirk: restoring a borderless window from maximized
         // can leave a stale swapchain frame — repaint on the transition.
@@ -2504,6 +2552,22 @@ impl eframe::App for App {
         }
         center_panel(self, ctx);
         resize_zones(ctx);
+
+        // Window border: a 1px hairline along the outer edge gives the
+        // borderless window a defined silhouette against same-colored
+        // backgrounds. Hidden while maximized (the screen edge is enough).
+        if !maximized {
+            let painter = ctx.layer_painter(egui::LayerId::new(
+                egui::Order::Foreground,
+                egui::Id::new("window-border"),
+            ));
+            painter.rect_stroke(
+                ctx.content_rect().shrink(0.5),
+                CornerRadius::ZERO,
+                Stroke::new(1.0, theme::EDGE),
+                egui::StrokeKind::Outside,
+            );
+        }
     }
 }
 

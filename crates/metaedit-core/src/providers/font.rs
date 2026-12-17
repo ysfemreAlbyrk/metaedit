@@ -24,6 +24,7 @@ fn be_u32(b: &[u8], off: usize) -> Option<u32> {
     ]))
 }
 
+#[derive(Clone)]
 struct Table {
     tag: [u8; 4],
     offset: usize,
@@ -300,20 +301,312 @@ pub fn read(path: &Path) -> Result<Vec<MetaField>> {
     Ok(fields)
 }
 
+// ---------------------------------------------------------------------------
+// `name` table rewriting
+// ---------------------------------------------------------------------------
+
+/// A fully-decoded name record (platform/encoding/language/name_id + raw
+/// string payload as stored).
+struct NameRec {
+    platform: u16,
+    encoding: u16,
+    language: u16,
+    name_id: u16,
+    data: Vec<u8>,
+}
+
+fn read_name_records(bytes: &[u8], table: &Table) -> Vec<NameRec> {
+    let start = table.offset;
+    if start + 6 > bytes.len() || start + table.length > bytes.len() {
+        return Vec::new();
+    }
+    let count = be_u16(bytes, start + 2).unwrap_or(0) as usize;
+    let storage = start + be_u16(bytes, start + 4).unwrap_or(0) as usize;
+    let mut out = Vec::new();
+    for i in 0..count {
+        let rec = start + 6 + i * 12;
+        if rec + 12 > start + table.length || rec + 12 > bytes.len() {
+            break;
+        }
+        let len = be_u16(bytes, rec + 8).unwrap() as usize;
+        let off = be_u16(bytes, rec + 10).unwrap() as usize;
+        let Some(s0) = storage.checked_add(off) else { continue };
+        let Some(s1) = s0.checked_add(len) else { continue };
+        if s1 > start + table.length || s1 > bytes.len() {
+            continue;
+        }
+        out.push(NameRec {
+            platform: be_u16(bytes, rec).unwrap(),
+            encoding: be_u16(bytes, rec + 2).unwrap(),
+            language: be_u16(bytes, rec + 4).unwrap(),
+            name_id: be_u16(bytes, rec + 6).unwrap(),
+            data: bytes[s0..s1].to_vec(),
+        });
+    }
+    out
+}
+
+/// field key → name IDs it controls (writes hit every matching record so
+/// typographic and legacy IDs stay in sync).
+fn name_ids_for(key: &str) -> Option<&'static [u16]> {
+    Some(match key {
+        "font.copyright" => &[0],
+        "font.family" => &[16, 1],
+        "font.subfamily" => &[17, 2],
+        "font.full_name" => &[4],
+        "font.version" => &[5],
+        "font.postscript_name" => &[6],
+        "font.vendor" => &[8],
+        "font.designer" => &[9],
+        "font.description" => &[10],
+        _ => return None,
+    })
+}
+
+/// The ID to create when the font has no record for the field at all
+/// (legacy IDs for family/subfamily — the most broadly read).
+fn primary_name_id(key: &str) -> u16 {
+    match key {
+        "font.family" => 1,
+        "font.subfamily" => 2,
+        _ => name_ids_for(key).map(|ids| ids[0]).unwrap_or(0),
+    }
+}
+
+fn utf16be(s: &str) -> Vec<u8> {
+    s.encode_utf16().flat_map(|u| u.to_be_bytes()).collect()
+}
+
+/// Encode a string for an existing record's platform.
+fn encode_for_platform(platform: u16, s: &str) -> Vec<u8> {
+    match platform {
+        0 | 3 => utf16be(s),
+        1 => s
+            .chars()
+            .map(|c| if (c as u32) < 0x80 { c as u8 } else { b'?' })
+            .collect(),
+        2 => s
+            .chars()
+            .map(|c| if (c as u32) <= 0xFF { c as u8 } else { b'?' })
+            .collect(),
+        _ => utf16be(s),
+    }
+}
+
+/// Serialize a `name` table from records (format 0).
+fn build_name_table(recs: &[NameRec]) -> Vec<u8> {
+    let count = recs.len() as u16;
+    let storage_off = 6 + recs.len() * 12;
+    let mut out = Vec::with_capacity(storage_off + 64);
+    out.extend_from_slice(&0u16.to_be_bytes());
+    out.extend_from_slice(&count.to_be_bytes());
+    out.extend_from_slice(&(storage_off as u16).to_be_bytes());
+    let mut storage = Vec::new();
+    for r in recs {
+        out.extend_from_slice(&r.platform.to_be_bytes());
+        out.extend_from_slice(&r.encoding.to_be_bytes());
+        out.extend_from_slice(&r.language.to_be_bytes());
+        out.extend_from_slice(&r.name_id.to_be_bytes());
+        out.extend_from_slice(&(r.data.len() as u16).to_be_bytes());
+        out.extend_from_slice(&(storage.len() as u16).to_be_bytes());
+        storage.extend_from_slice(&r.data);
+    }
+    out.extend_from_slice(&storage);
+    out
+}
+
+fn padded4(n: usize) -> usize {
+    (n + 3) & !3
+}
+
+/// sfnt table checksum: sum of big-endian u32 words, zero-padded to 4.
+fn table_checksum(data: &[u8]) -> u32 {
+    let mut sum = 0u32;
+    for chunk in data.chunks(4) {
+        let mut w = [0u8; 4];
+        w[..chunk.len()].copy_from_slice(chunk);
+        sum = sum.wrapping_add(u32::from_be_bytes(w));
+    }
+    sum
+}
+
+/// Rebuild the whole sfnt with a replacement `name` table: re-lays out
+/// table data, recomputes directory checksums and head.checkSumAdjustment.
+fn rebuild_sfnt(src: &[u8], font: &Sfnt, name_table: &[u8]) -> Result<Vec<u8>> {
+    // (tag, data) pairs — copy each table's declared bytes verbatim.
+    let mut tabs: Vec<([u8; 4], Vec<u8>)> = Vec::with_capacity(font.tables.len() + 1);
+    for t in &font.tables {
+        let end = t.offset.checked_add(t.length).ok_or_else(|| {
+            MetaError::new(ErrorCode::CorruptFile, "table extent overflows")
+        })?;
+        let data = src
+            .get(t.offset..end)
+            .ok_or_else(|| {
+                MetaError::new(ErrorCode::CorruptFile, "table runs past EOF")
+            })?
+            .to_vec();
+        tabs.push((t.tag, data));
+    }
+    match tabs.iter().position(|(tag, _)| tag == b"name") {
+        Some(i) => tabs[i].1 = name_table.to_vec(),
+        None => {
+            tabs.push((*b"name", name_table.to_vec()));
+            tabs.sort_by_key(|(tag, _)| *tag);
+        }
+    }
+
+    let num = tabs.len();
+    let mut pow2 = 1usize;
+    let mut entry_selector = 0u16;
+    while pow2 * 2 <= num {
+        pow2 *= 2;
+        entry_selector += 1;
+    }
+    let search_range = (16 * pow2) as u16;
+    let range_shift = (16 * num) as u16 - search_range;
+
+    let dir_len = 12 + 16 * num;
+    let mut offset = dir_len;
+    let mut offsets = Vec::with_capacity(num);
+    for (_, data) in &tabs {
+        offsets.push(offset);
+        offset += padded4(data.len());
+    }
+
+    let mut out = Vec::with_capacity(offset + 4);
+    out.extend_from_slice(&font.scaler);
+    out.extend_from_slice(&(num as u16).to_be_bytes());
+    out.extend_from_slice(&search_range.to_be_bytes());
+    out.extend_from_slice(&entry_selector.to_be_bytes());
+    out.extend_from_slice(&range_shift.to_be_bytes());
+
+    // Directory — head's checkSumAdjustment must read 0 during checksumming.
+    let head_idx = tabs.iter().position(|(tag, _)| tag == b"head");
+    if let Some(i) = head_idx {
+        let d = &mut tabs[i].1;
+        if d.len() >= 12 {
+            d[8..12].copy_from_slice(&0u32.to_be_bytes());
+        }
+    }
+    for ((tag, data), off) in tabs.iter().zip(&offsets) {
+        out.extend_from_slice(tag);
+        out.extend_from_slice(&table_checksum(data).to_be_bytes());
+        out.extend_from_slice(&(*off as u32).to_be_bytes());
+        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+    }
+    for (_, data) in &tabs {
+        out.extend_from_slice(data);
+        while out.len() % 4 != 0 {
+            out.push(0);
+        }
+    }
+
+    // checkSumAdjustment = 0xB1B0AFBA − checksum(entire font with adj=0).
+    if let Some(i) = head_idx {
+        let adj_at = offsets[i] + 8;
+        let file_sum = table_checksum(&out);
+        let adj = 0xB1B0AFBAu32.wrapping_sub(file_sum);
+        out[adj_at..adj_at + 4].copy_from_slice(&adj.to_be_bytes());
+    }
+    Ok(out)
+}
+
 pub fn apply(bytes: &[u8], edits: &[FieldEdit]) -> Result<(Vec<u8>, Vec<FieldOutcome>)> {
-    // Rewriting `name` means re-laying out the storage area, patching the
-    // directory offsets and fixing head.checkSumAdjustment — read-only for now.
-    let outcomes = edits
-        .iter()
-        .map(|e| FieldOutcome {
-            key: e.key.clone(),
-            status: FieldStatus::Failed,
-            old: None,
-            new: e.value.clone(),
-            message: Some(
-                "font.* fields are read-only (name table rewriting is not supported)".into(),
-            ),
-        })
-        .collect();
-    Ok((bytes.to_vec(), outcomes))
+    let mut outcomes = Vec::with_capacity(edits.len());
+    if bytes.starts_with(b"ttcf") {
+        for e in edits {
+            outcomes.push(FieldOutcome {
+                key: e.key.clone(),
+                status: FieldStatus::Failed,
+                old: None,
+                new: e.value.clone(),
+                message: Some(
+                    "font collections (.ttc) share tables — edit the member font instead".into(),
+                ),
+            });
+        }
+        return Ok((bytes.to_vec(), outcomes));
+    }
+    let font = open_sfnt(bytes)?;
+    let name_tbl = font.table(b"name").cloned();
+    let mut recs: Vec<NameRec> = name_tbl
+        .as_ref()
+        .map(|t| read_name_records(bytes, t))
+        .unwrap_or_default();
+
+    // Best-per-id values for outcome reporting (same scoring as `read`).
+    let mut best: std::collections::HashMap<u16, (i32, String)> =
+        std::collections::HashMap::new();
+    for r in &recs {
+        if let Some(s) = decode_string(r.platform, &r.data) {
+            let s = s.trim_end_matches('\0').trim().to_string();
+            if s.is_empty() {
+                continue;
+            }
+            let score = record_score(r.platform, r.encoding, r.language);
+            if best.get(&r.name_id).map(|(sc, _)| score > *sc).unwrap_or(true) {
+                best.insert(r.name_id, (score, s));
+            }
+        }
+    }
+
+    for edit in edits {
+        let Some(ids) = name_ids_for(&edit.key) else {
+            outcomes.push(FieldOutcome {
+                key: edit.key.clone(),
+                status: FieldStatus::Failed,
+                old: None,
+                new: edit.value.clone(),
+                message: Some("not a writable font field".into()),
+            });
+            continue;
+        };
+        let old = ids
+            .iter()
+            .filter_map(|id| best.get(id))
+            .max_by_key(|(score, _)| *score)
+            .map(|(_, s)| s.clone());
+        let status = match &edit.value {
+            None => {
+                if recs.iter().any(|r| ids.contains(&r.name_id)) {
+                    recs.retain(|r| !ids.contains(&r.name_id));
+                    FieldStatus::Removed
+                } else {
+                    FieldStatus::Unchanged
+                }
+            }
+            Some(v) => {
+                let mut touched = false;
+                for r in recs.iter_mut().filter(|r| ids.contains(&r.name_id)) {
+                    r.data = encode_for_platform(r.platform, v);
+                    touched = true;
+                }
+                if !touched {
+                    recs.push(NameRec {
+                        platform: 3,
+                        encoding: 1,
+                        language: 0x0409,
+                        name_id: primary_name_id(&edit.key),
+                        data: utf16be(v),
+                    });
+                }
+                if old.as_deref() == Some(v.as_str()) {
+                    FieldStatus::Unchanged
+                } else {
+                    FieldStatus::Applied
+                }
+            }
+        };
+        outcomes.push(FieldOutcome {
+            key: edit.key.clone(),
+            status,
+            old,
+            new: edit.value.clone(),
+            message: None,
+        });
+    }
+
+    let name_table = build_name_table(&recs);
+    let out = rebuild_sfnt(bytes, &font, &name_table)?;
+    Ok((out, outcomes))
 }
