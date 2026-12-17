@@ -2375,7 +2375,7 @@ dependencies = [
 
 [[package]]
 name = "metaedit-cli"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2388,7 +2388,7 @@ dependencies = [
 
 [[package]]
 name = "metaedit-core"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "chrono",
  "crc32fast",
@@ -2418,7 +2418,7 @@ dependencies = [
 
 [[package]]
 name = "metaedit-gui"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "chrono",
  "dirs",
