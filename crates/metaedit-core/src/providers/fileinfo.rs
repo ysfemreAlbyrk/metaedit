@@ -1119,6 +1119,223 @@ pub fn transform_image(
     (out_bytes, outcomes)
 }
 
+/// Encode candidates for shrinking to `target`, biggest-quality first.
+/// JPEG bisects quality; PNG tries the best compression first; other
+/// formats emit a single default encode.
+fn shrink_candidates(
+    img: &image::DynamicImage,
+    kind: FileKind,
+    target: u64,
+) -> Vec<Vec<u8>> {
+    match kind {
+        FileKind::Jpeg => {
+            // bisect quality 1..=100 for the largest encode ≤ target
+            let mut lo = 1u8;
+            let mut hi = 100u8;
+            let mut best: Option<Vec<u8>> = None;
+            let mut smallest: Option<Vec<u8>> = None;
+            while lo <= hi {
+                let q = lo + (hi - lo) / 2;
+                let b = encode_for_kind(
+                    img,
+                    kind,
+                    &EncodeOpts {
+                        jpeg_quality: Some(q),
+                        ..Default::default()
+                    },
+                );
+                let Ok(b) = b else { break };
+                if smallest
+                    .as_ref()
+                    .map(|s| b.len() < s.len())
+                    .unwrap_or(true)
+                {
+                    smallest = Some(b.clone());
+                }
+                if (b.len() as u64) <= target {
+                    if best
+                        .as_ref()
+                        .map(|x| b.len() > x.len())
+                        .unwrap_or(true)
+                    {
+                        best = Some(b);
+                    }
+                    lo = q.saturating_add(1);
+                } else {
+                    hi = q.saturating_sub(1);
+                    if q == 0 {
+                        break;
+                    }
+                }
+            }
+            let mut out = Vec::new();
+            if let Some(b) = best {
+                out.push(b);
+            }
+            if let Some(s) = smallest {
+                out.push(s);
+            }
+            out
+        }
+        FileKind::Png => {
+            use image::codecs::png::CompressionType as C;
+            // Uncompressed last — it's the fattest encode for growing.
+            [C::Best, C::Default, C::Fast, C::Uncompressed]
+                .iter()
+                .filter_map(|c| {
+                    encode_for_kind(
+                        img,
+                        kind,
+                        &EncodeOpts {
+                            png_compression: Some(*c),
+                            ..Default::default()
+                        },
+                    )
+                    .ok()
+                })
+                .collect()
+        }
+        _ => encode_for_kind(img, kind, &EncodeOpts::default())
+            .into_iter()
+            .collect(),
+    }
+}
+
+/// Re-encode `img` toward exactly `target` bytes. Shrinking bisects codec
+/// quality then progressively downscales 0.75×; growing uses the fattest
+/// encode then zero-pads (decoders stop at the format's end marker — the
+/// trailing bytes are inert). Returns the fitted bytes plus a note.
+fn fit_to_size(
+    img: &image::DynamicImage,
+    kind: FileKind,
+    target: u64,
+) -> std::result::Result<(Vec<u8>, String), String> {
+    // Grow direction: biggest encode first (JPEG q=100, PNG uncompressed),
+    // then zero-pad the remainder.
+    let mut current = img.clone();
+    let mut chosen: Option<Vec<u8>> = None;
+    let mut smallest: Option<Vec<u8>> = None;
+    let mut scaled_down = false;
+    for _ in 0..6 {
+        for b in shrink_candidates(&current, kind, target) {
+            if smallest
+                .as_ref()
+                .map(|s| b.len() < s.len())
+                .unwrap_or(true)
+            {
+                smallest = Some(b.clone());
+            }
+            if (b.len() as u64) <= target
+                && chosen
+                    .as_ref()
+                    .map(|c| b.len() > c.len())
+                    .unwrap_or(true)
+            {
+                chosen = Some(b);
+            }
+        }
+        if chosen.is_some() {
+            break;
+        }
+        let (w, h) = (current.width(), current.height());
+        if w <= 8 || h <= 8 {
+            break;
+        }
+        current = current.resize(
+            (w * 3 / 4).max(1),
+            (h * 3 / 4).max(1),
+            image::imageops::FilterType::Lanczos3,
+        );
+        scaled_down = true;
+    }
+    let mut b = match chosen {
+        Some(b) => b,
+        None => {
+            // Couldn't reach ≤ target — report the closest achievable.
+            let s = smallest.ok_or("image could not be re-encoded")?;
+            return Ok((
+                s.clone(),
+                format!(
+                    "could not shrink to {target} bytes — smallest achievable is {}",
+                    s.len()
+                ),
+            ));
+        }
+    };
+    let mut note = format!("re-encoded to {} bytes", b.len());
+    if scaled_down {
+        note.push_str(&format!(" (downscaled to {}×{})", current.width(), current.height()));
+    }
+    if (b.len() as u64) < target {
+        b.resize(target as usize, 0);
+        note.push_str(&format!(
+            ", then zero-padded to {target} — decoders stop at the end-of-image marker"
+        ));
+    }
+    Ok((b, note))
+}
+
+/// `file.size`/`file.size_bytes` on an image: reach the target byte count
+/// by re-encoding instead of truncating mid-stream (which corrupts the
+/// file). Routed through the embedded pipeline so metadata providers can
+/// re-attach afterwards. `reserve` is headroom the caller subtracts from
+/// the target for embedded metadata that gets attached post-fit.
+pub fn apply_size_edit(
+    kind: FileKind,
+    bytes: &[u8],
+    edits: &[FieldEdit],
+    reserve: u64,
+) -> StageOut {
+    let mut outcomes = Vec::new();
+    let mut out = bytes.to_vec();
+    for e in edits {
+        let old = out.len() as u64;
+        let Some(v) = &e.value else {
+            outcomes.push(fail_outcome(e, "cannot remove file size"));
+            continue;
+        };
+        let Some(requested) = crate::providers::sysops::parse_size_value(v) else {
+            outcomes.push(fail_outcome(
+                e,
+                "expected a byte count or a human size like \"1.2 MB\"",
+            ));
+            continue;
+        };
+        let target = requested.saturating_sub(reserve);
+        if target == old {
+            outcomes.push(FieldOutcome {
+                key: e.key.clone(),
+                status: FieldStatus::Unchanged,
+                old: Some(old.to_string()),
+                new: Some(requested.to_string()),
+                message: None,
+            });
+            continue;
+        }
+        let img = match image::load_from_memory(&out) {
+            Ok(i) => i,
+            Err(err) => {
+                outcomes.push(fail_outcome(e, format!("image decode: {err}")));
+                continue;
+            }
+        };
+        match fit_to_size(&img, kind, target) {
+            Ok((b, note)) => {
+                out = b;
+                outcomes.push(FieldOutcome {
+                    key: e.key.clone(),
+                    status: FieldStatus::Applied,
+                    old: Some(old.to_string()),
+                    new: Some(out.len().to_string()),
+                    message: Some(note),
+                });
+            }
+            Err(msg) => outcomes.push(fail_outcome(e, msg)),
+        }
+    }
+    (out, outcomes)
+}
+
 /// Outcome of a format edit batch: new bytes, per-field outcomes, and the
 /// new kind when a transcode actually converted the file.
 pub type FormatEditsOut = (Vec<u8>, Vec<FieldOutcome>, Option<FileKind>);

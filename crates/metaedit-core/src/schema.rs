@@ -524,7 +524,7 @@ pub static FIELDS: &[FieldSpec] = &[
     FieldSpec {
         key: "file.size",
         label: "File Size",
-        description: "Human-readable file size — setting it truncates/zero-extends (accepts '1.2 MB' style values).",
+        description: "Human-readable file size — on images re-encodes to reach the target (quality bisect, then downscale; growing pads after the end marker). Other files get raw truncate/zero-extend. Accepts '1.2 MB' style values.",
         value_kind: ValueKind::Text,
         writable: true,
         example: Some("1.2 MB"),
@@ -534,7 +534,7 @@ pub static FIELDS: &[FieldSpec] = &[
     FieldSpec {
         key: "file.size_bytes",
         label: "File Size (bytes)",
-        description: "Exact file size in bytes — setting truncates or zero-extends the file.",
+        description: "Exact file size in bytes — on images re-encodes to reach the target; other files get raw truncate/zero-extend (may corrupt structured formats).",
         value_kind: ValueKind::Integer,
         writable: true,
         example: Some("1258291"),

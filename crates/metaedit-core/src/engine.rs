@@ -214,10 +214,19 @@ pub fn apply_edits(path: &Path, edits: &[FieldEdit], opts: &EditOptions) -> Resu
         .iter()
         .cloned()
         .partition(|e| e.key.starts_with("fs."));
+    // On images, file.size/file.size_bytes re-encode toward the target
+    // byte count (truncating mid-image would corrupt it) — those edits
+    // go through the embedded pipeline, not sysops.
+    let size_via_content = matches!(
+        kind,
+        FileKind::Jpeg | FileKind::Png | FileKind::WebP | FileKind::Tiff | FileKind::Gif
+    );
     let (file_ops, embedded): (Vec<FieldEdit>, Vec<FieldEdit>) =
         rest.into_iter().partition(|e| {
             e.key.starts_with("file.")
                 && !matches!(e.key.as_str(), "file.mime_type" | "file.type")
+                && !(size_via_content
+                    && matches!(e.key.as_str(), "file.size" | "file.size_bytes"))
         });
 
     let mut outcomes: Vec<FieldOutcome> = Vec::new();

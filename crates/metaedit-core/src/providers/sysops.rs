@@ -211,7 +211,7 @@ fn set_readonly(path: &Path, readonly: bool) -> std::io::Result<()> {
 }
 
 /// Parse `file.size` values: raw byte counts or human sizes like "1.2 MB".
-fn parse_size_value(v: &str) -> Option<u64> {
+pub(crate) fn parse_size_value(v: &str) -> Option<u64> {
     let s = v.trim();
     if let Ok(n) = s.parse::<u64>() {
         return Some(n);
@@ -256,9 +256,9 @@ fn apply_size(path: &Path, e: &FieldEdit) -> FieldOutcome {
                     old: old.map(|l| l.to_string()),
                     new: Some(len.to_string()),
                     message: Some(if Some(len) < old {
-                        "truncated".into()
+                        "truncated — raw byte cut, may corrupt structured formats".into()
                     } else {
-                        "extended with zeroes".into()
+                        "extended with trailing zeroes".into()
                     }),
                 },
                 Err(err) => FieldOutcome {

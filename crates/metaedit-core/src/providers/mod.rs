@@ -94,6 +94,12 @@ pub fn apply_embedded(
                 .iter()
                 .cloned()
                 .partition(|e| e.key.starts_with("image."));
+            // file.size* on images re-encodes toward the target byte
+            // count — runs with the container transforms, before embedded
+            // metadata is re-attached.
+            let (size_edits, rest): (Vec<_>, Vec<_>) = rest
+                .into_iter()
+                .partition(|e| matches!(e.key.as_str(), "file.size" | "file.size_bytes"));
             // xmp.packet for JPEG/WebP is segment/chunk surgery; PNG's
             // packet flows into apply_image's text-chunk path, TIFF's
             // fails as unwritable there.
@@ -105,6 +111,32 @@ pub fn apply_embedded(
             let mut outcomes2 = Vec::new();
             if !img_edits.is_empty() {
                 let (b, o) = fileinfo::transform_image(kind, &bytes2, &img_edits);
+                bytes2 = b;
+                outcomes2.extend(o);
+            }
+            if !size_edits.is_empty() {
+                // Metadata providers attach their chunks *after* the fit
+                // (re-encoding drops them) — measure their byte weight on
+                // a scratch copy so the fit leaves that much headroom.
+                let reserve = if !xmp_edits.is_empty() || !rest.is_empty() {
+                    let mut scratch = bytes2.clone();
+                    for e in &xmp_edits {
+                        if let Ok((b, _)) =
+                            xmp::apply_image_xmp(kind, &scratch, e.value.as_deref())
+                        {
+                            scratch = b;
+                        }
+                    }
+                    if kind != FileKind::Gif && !rest.is_empty() {
+                        if let Ok((b, _)) = exif::apply_image(kind, &scratch, &rest) {
+                            scratch = b;
+                        }
+                    }
+                    scratch.len().saturating_sub(bytes2.len()) as u64
+                } else {
+                    0
+                };
+                let (b, o) = fileinfo::apply_size_edit(kind, &bytes2, &size_edits, reserve);
                 bytes2 = b;
                 outcomes2.extend(o);
             }

@@ -756,6 +756,73 @@ fn file_permissions_and_size_alias() {
 }
 
 #[test]
+fn file_size_on_image_refits_content() {
+    let dir = workdir("sizefit");
+    // synthesize a real, decodable 64x64 PNG with noisy pixels
+    let img = image::DynamicImage::ImageRgba8(image::RgbaImage::from_fn(64, 64, |x, y| {
+        image::Rgba([(x % 251) as u8, (y % 241) as u8, ((x * y) % 229) as u8, 255])
+    }));
+    let mut png = Vec::new();
+    img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+
+    // shrink: re-encode to reach the target — file must stay valid
+    let file = dir.join("pic.png");
+    std::fs::write(&file, &png).unwrap();
+    let target = png.len() as u64 / 2;
+    let report = set(
+        &file,
+        vec![FieldEdit { key: "file.size_bytes".into(), value: Some(target.to_string()) }],
+    );
+    assert!(report.ok(), "outcomes: {:?}", report.outcomes);
+    let got = std::fs::metadata(&file).unwrap().len();
+    assert_eq!(got, target, "size {} != target {}", got, target);
+    // still a valid, decodable PNG — magic intact, IEND-parsing ok
+    let insp = inspect(&file).unwrap();
+    assert_eq!(insp.kind, metaedit_core::FileKind::Png);
+    image::load_from_memory(&std::fs::read(&file).unwrap()).expect("PNG must still decode");
+
+    // grow: pad to exact target, still decodable
+    let report = set(
+        &file,
+        vec![FieldEdit { key: "file.size".into(), value: Some("256 KB".into()) }],
+    );
+    assert!(report.ok(), "outcomes: {:?}", report.outcomes);
+    assert_eq!(std::fs::metadata(&file).unwrap().len(), 256 * 1024);
+    image::load_from_memory(&std::fs::read(&file).unwrap()).expect("padded PNG must still decode");
+}
+
+#[test]
+fn file_size_on_jpeg_bisects_quality() {
+    let dir = workdir("sizefitjpg");
+    // noisy 96x96 JPEG at quality 95 — real content to compress
+    let img = image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(96, 96, |x, y| {
+        image::Rgb([(x % 251) as u8, (y % 241) as u8, ((x * 3 + y * 7) % 229) as u8])
+    }));
+    let rgb = img.to_rgb8();
+    let mut jpeg = Vec::new();
+    let mut enc = jpeg_encoder::Encoder::new(&mut jpeg, 95);
+    enc.encode(&rgb, 96, 96, jpeg_encoder::ColorType::Rgb).unwrap();
+
+    let file = dir.join("pic.jpg");
+    std::fs::write(&file, &jpeg).unwrap();
+
+    // ~40% of original — quality bisect should land it without downscale
+    let target = jpeg.len() as u64 * 4 / 10;
+    let report = set(
+        &file,
+        vec![FieldEdit { key: "file.size_bytes".into(), value: Some(target.to_string()) }],
+    );
+    assert!(report.ok(), "outcomes: {:?}", report.outcomes);
+    assert_eq!(std::fs::metadata(&file).unwrap().len(), target);
+    let decoded = image::load_from_memory(&std::fs::read(&file).unwrap())
+        .expect("JPEG must still decode");
+    assert_eq!((decoded.width(), decoded.height()), (96, 96));
+    let insp = inspect(&file).unwrap();
+    assert_eq!(insp.kind, metaedit_core::FileKind::Jpeg);
+}
+
+#[test]
 fn png_resize_reencodes() {
     let dir = workdir("resize");
     let file = dir.join("tiny.png");

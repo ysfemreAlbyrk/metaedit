@@ -1,0 +1,3583 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>metaedit — field &amp; command reference</title>
+<style>
+:root {
+  --bg:#0b0e14; --panel:#10151e; --raised:#161c28; --edge:#263040;
+  --text:#dfe6ef; --dim:#7e8c9e; --accent:#3fd5ba; --amber:#eeb363;
+  --violet:#a994e6; --danger:#f06670;
+}
+* { box-sizing:border-box; margin:0; padding:0 }
+html { scroll-behavior:smooth }
+body {
+  background:var(--bg); color:var(--text);
+  font:15px/1.6 -apple-system,"Segoe UI",Inter,Roboto,sans-serif;
+}
+code,kbd,pre { font-family:"Cascadia Code","JetBrains Mono",Consolas,monospace }
+a { color:var(--accent); text-decoration:none }
+a:hover { text-decoration:underline }
+.wrap { max-width:1060px; margin:0 auto; padding:0 28px }
+nav {
+  position:sticky; top:0; z-index:10; background:rgba(11,14,20,.88);
+  backdrop-filter:blur(10px); border-bottom:1px solid var(--edge);
+}
+nav .wrap { display:flex; align-items:center; gap:26px; height:56px }
+nav .logo { font-weight:700; font-size:17px }
+nav .logo i { color:var(--accent); font-style:normal }
+nav .links { display:flex; gap:18px; margin-left:auto }
+nav .links a { color:var(--dim); font-size:13px }
+nav .links a:hover { color:var(--text); text-decoration:none }
+.hero { padding:72px 0 44px }
+.hero h1 { font-size:56px; letter-spacing:-1.5px }
+.hero h1 i { color:var(--accent); font-style:normal }
+.hero p { color:var(--dim); font-size:17px; max-width:560px; margin-top:12px }
+.hero .meta { margin-top:22px; display:flex; gap:10px; flex-wrap:wrap }
+.pill {
+  border:1px solid var(--edge); background:var(--panel); color:var(--dim);
+  border-radius:999px; padding:4px 14px; font-size:12.5px;
+}
+section.block { margin:56px 0 }
+section.block > h2 { font-size:26px; margin-bottom:6px }
+section.block > p.blurb, p.blurb { color:var(--dim); margin-bottom:18px }
+.grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(320px,1fr)); gap:14px }
+.cmd {
+  background:var(--panel); border:1px solid var(--edge); border-radius:10px;
+  padding:18px 20px;
+}
+.cmd h3 code { font-size:13.5px; color:var(--accent) }
+.cmd p { margin-top:8px; font-size:14px }
+.cmd .flags { color:var(--dim); font-size:12.5px }
+pre {
+  position:relative; margin-top:12px; background:#0e1320;
+  border:1px solid var(--edge); border-radius:8px; padding:12px 14px;
+  font-size:13px; overflow-x:auto; white-space:pre-wrap; color:#c8e8e0;
+}
+pre .copy {
+  position:absolute; top:6px; right:8px; font-size:11px; cursor:pointer;
+  background:var(--raised); color:var(--dim); border:1px solid var(--edge);
+  border-radius:6px; padding:2px 8px;
+}
+pre .copy:hover { color:var(--text) }
+section.ns { margin:44px 0 }
+section.ns h2 { display:flex; align-items:center; gap:12px; font-size:22px }
+.nsbadge {
+  font-family:"Cascadia Code",Consolas,monospace; font-size:13px;
+  color:var(--c,#8caad2); border:1px solid; border-radius:6px; padding:3px 10px;
+  background:color-mix(in srgb, var(--c,#8caad2) 12%, transparent);
+}
+.nscount { font-size:12px; color:var(--dim); font-weight:400 }
+table {
+  width:100%; border-collapse:collapse; background:var(--panel);
+  border:1px solid var(--edge); border-radius:10px; overflow:hidden; font-size:13.5px;
+}
+thead th {
+  text-align:left; padding:10px 14px; font-size:11px; letter-spacing:.08em;
+  text-transform:uppercase; color:var(--dim); border-bottom:1px solid var(--edge);
+  background:var(--raised);
+}
+tbody td { padding:10px 14px; border-bottom:1px solid #1a2230; vertical-align:top }
+tbody tr:last-child td { border-bottom:none }
+tbody tr:hover { background:#131a26 }
+code.k { color:var(--accent); font-size:12.5px }
+.lbl { color:var(--dim); font-size:11.5px; margin-top:2px }
+.kind { color:var(--violet); font-size:12px }
+.rw.ok { color:var(--accent); font-size:11.5px }
+.rw.ro { color:var(--dim); font-size:11.5px }
+.dim { color:var(--dim) }
+.cards2 { display:grid; grid-template-columns:1fr 1fr; gap:14px }
+@media (max-width:760px) { .cards2 { grid-template-columns:1fr } .hero h1 { font-size:40px } }
+.card {
+  background:var(--panel); border:1px solid var(--edge); border-radius:10px; padding:18px 20px;
+}
+.card h3 { font-size:15px; margin-bottom:8px }
+.card p, .card li { color:var(--dim); font-size:13.5px }
+.card ul { padding-left:18px }
+.card li { margin:4px 0 }
+.flow {
+  display:flex; align-items:center; gap:0; flex-wrap:wrap; margin:14px 0;
+}
+.flow .step {
+  background:var(--raised); border:1px solid var(--edge); border-radius:8px;
+  padding:10px 16px; font-size:13px;
+}
+.flow .arr { color:var(--dim); padding:0 10px; font-size:16px }
+.flow .step.alt { border-color:var(--amber); color:var(--amber) }
+.exit td:first-child { font-family:monospace; color:var(--amber); width:70px }
+footer {
+  border-top:1px solid var(--edge); margin-top:64px; padding:26px 0 40px;
+  color:var(--dim); font-size:12.5px;
+}
+</style>
+</head>
+<body>
+<nav><div class="wrap">
+  <div class="logo">meta<i>edit</i></div>
+  <div class="links">
+    <a href="#commands">Commands</a>
+    <a href="#fields">Fields</a>
+    <a href="#values">Values</a>
+    <a href="#editing">Editing &amp; history</a>
+    <a href="#ai">For AI</a>
+  </div>
+</div></nav>
+
+<div class="wrap">
+<header class="hero">
+  <h1>meta<i>edit</i></h1>
+  <p>Read and write file metadata — EXIF, PNG text, PDF info, audio &amp; video
+     tags, Office/EPUB properties, archive comments, PE &amp; font internals,
+     SVG and filesystem timestamps — with a git-like undo history and an
+     AI-friendly CLI.</p>
+  <p style="margin-top:10px;font-size:13.5px">Supported containers:
+     JPEG · PNG · WebP · TIFF · GIF · PDF · MP3 · FLAC · OGG/Opus · M4A · WAV ·
+     MP4 · MKV/WebM · AVI · DOCX/XLSX/PPTX · ODT/ODS/ODP · EPUB · ZIP · RAR · 7z ·
+     EXE/DLL · TTF/OTF/TTC · SVG</p>
+  <div class="meta">
+    <span class="pill">v0.3.0</span>
+    <span class="pill">158 registered fields</span>
+    <span class="pill">generated 2026-12-17 14:38</span>
+  </div>
+</header>
+
+<section class="block" id="commands">
+  <h2>Commands</h2>
+  <p class="blurb">Every command accepts <code>--json</code> for machine-readable output.</p>
+  <div class="grid"><div class="cmd">
+<h3><code>metaedit inspect FILE [--filter SUBSTR]</code></h3>
+<p>List every metadata field of a file: present values plus writable-but-empty slots.</p>
+<p class="flags">--json · --filter SUBSTR</p>
+<pre><button class="copy" title="copy">copy</button>metaedit inspect photo.jpg --json</pre>
+</div><div class="cmd">
+<h3><code>metaedit get FILE KEY</code></h3>
+<p>Print a single field's value. Empty output when the field is absent.</p>
+<p class="flags">--json</p>
+<pre><button class="copy" title="copy">copy</button>metaedit get photo.jpg exif.make</pre>
+</div><div class="cmd">
+<h3><code>metaedit set FILE --set K=V ... [--remove K ...]</code></h3>
+<p>Apply edits. In-place first; falls back to a sibling copy on failure.</p>
+<p class="flags">--set K=V · --remove K · --output PATH · --no-copy · --dry-run · --no-history · --json</p>
+<pre><button class="copy" title="copy">copy</button>metaedit set photo.jpg -s exif.artist=&quot;Jane Doe&quot; -s fs.modified=&quot;2020-01-01 10:00:00&quot;</pre>
+</div><div class="cmd">
+<h3><code>metaedit schema [--kind K] [--writable]</code></h3>
+<p>List every field key with its type, writability and examples.</p>
+<p class="flags">--kind jpeg|png|webp|tiff|gif|pdf|mp3|flac|ogg|m4a|wav|mp4|mkv|avi|office|epub|zip|rar|7z|exe|font|svg · --writable · --json</p>
+<pre><button class="copy" title="copy">copy</button>metaedit schema --kind mp3 --writable</pre>
+</div><div class="cmd">
+<h3><code>metaedit history FILE [--dir]</code></h3>
+<p>Show the recorded mutation history of a file.</p>
+<p class="flags">--dir · --json</p>
+<pre><button class="copy" title="copy">copy</button>metaedit history photo.jpg</pre>
+</div><div class="cmd">
+<h3><code>metaedit undo FILE</code></h3>
+<p>Restore the snapshot taken before the most recent mutation.</p>
+<p class="flags">--json</p>
+<pre><button class="copy" title="copy">copy</button>metaedit undo photo.jpg</pre>
+</div><div class="cmd">
+<h3><code>metaedit restore FILE ID</code></h3>
+<p>Restore the snapshot captured by a specific history entry.</p>
+<p class="flags">--json</p>
+<pre><button class="copy" title="copy">copy</button>metaedit restore photo.jpg 3</pre>
+</div><div class="cmd">
+<h3><code>metaedit docs [--output PATH] [--stdout]</code></h3>
+<p>Write this document (regenerated from the live schema).</p>
+<p class="flags">--output PATH · --stdout</p>
+<pre><button class="copy" title="copy">copy</button>metaedit docs --output reference.html</pre>
+</div><div class="cmd">
+<h3><code>metaedit structure FILE</code></h3>
+<p>Dump the raw container layout (PNG chunks, JPEG markers, RIFF chunks, GIF blocks, TIFF IFDs, PDF objects, MP3/FLAC/OGG frames, MP4 atoms, EBML elements, ZIP records, PE sections, sfnt tables, SVG nodes) plus anomalies: bad CRCs, unknown chunk types, bytes hidden after the logical end of the file.</p>
+<p class="flags">--json</p>
+<pre><button class="copy" title="copy">copy</button>metaedit structure photo.png</pre>
+</div></div>
+</section>
+
+<section class="block" id="fields">
+  <h2>Field reference</h2>
+  <p class="blurb">Dotted keys are stable identifiers. Anything marked
+  <span class="rw ro">read&#8209;only</span> is computed and cannot be set;
+  everything else round-trips through <code>metaedit set</code>.</p>
+  <section class="ns" id="ns-file">
+<h2><span class="nsbadge" style="--c:#8caad2">file</span> <span class="nscount">9 fields</span></h2>
+<p class="blurb">Facts about the file itself — always present, computed at read time.</p>
+<table>
+<thead><tr><th>Key</th><th>Type</th><th>Access</th><th>Applies to</th><th>Description</th><th>Example</th></tr></thead>
+<tbody><tr id="f-file.name">
+<td><code class="k">file.name</code><div class="lbl">File Name</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">all</td>
+<td>Base name of the file, including extension — setting it renames the file.</td>
+<td><code>photo.jpg</code></td>
+</tr><tr id="f-file.directory">
+<td><code class="k">file.directory</code><div class="lbl">Directory</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">all</td>
+<td>Parent directory of the file — setting it moves the file there.</td>
+<td><code>C:/Pictures</code></td>
+</tr><tr id="f-file.size">
+<td><code class="k">file.size</code><div class="lbl">File Size</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">all</td>
+<td>Human-readable file size — on images re-encodes to reach the target (quality bisect, then downscale; growing pads after the end marker). Other files get raw truncate/zero-extend. Accepts '1.2 MB' style values.</td>
+<td><code>1.2 MB</code></td>
+</tr><tr id="f-file.size_bytes">
+<td><code class="k">file.size_bytes</code><div class="lbl">File Size (bytes)</div></td>
+<td><span class="kind">integer</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">all</td>
+<td>Exact file size in bytes — on images re-encodes to reach the target; other files get raw truncate/zero-extend (may corrupt structured formats).</td>
+<td><code>1258291</code></td>
+</tr><tr id="f-file.type">
+<td><code class="k">file.type</code><div class="lbl">File Type</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">all</td>
+<td>Detected container type — on images, setting it transcodes to that format (jpeg, png, webp, tiff, gif) and renames the extension.</td>
+<td><code>JPEG</code></td>
+</tr><tr id="f-file.extension">
+<td><code class="k">file.extension</code><div class="lbl">File Extension</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">all</td>
+<td>File extension (lowercase) — setting it renames the file's extension.</td>
+<td><code>jpg</code></td>
+</tr><tr id="f-file.mime_type">
+<td><code class="k">file.mime_type</code><div class="lbl">MIME Type</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">all</td>
+<td>MIME type — on images, setting it transcodes to that format (image/jpeg, image/png, image/webp, image/tiff, image/gif) and renames the extension.</td>
+<td><code>image/jpeg</code></td>
+</tr><tr id="f-file.permissions">
+<td><code class="k">file.permissions</code><div class="lbl">Permissions</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">all</td>
+<td>Access flags — set via 'Read &amp; Write, hidden, archive' lists, '+hidden -archive' toggles (Windows) or octal modes like 644 (Unix).</td>
+<td><code>Read &amp; Write, archive</code></td>
+</tr><tr id="f-file.readonly">
+<td><code class="k">file.readonly</code><div class="lbl">Read-Only</div></td>
+<td><span class="kind">boolean</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">all</td>
+<td>Whether the read-only attribute is set — setting it toggles the flag. Note: this says nothing about ACLs.</td>
+<td><code>false</code></td>
+</tr></tbody></table></section><section class="ns" id="ns-image">
+<h2><span class="nsbadge" style="--c:#f0a0be">image</span> <span class="nscount">7 fields</span></h2>
+<p class="blurb">Pixel-level structure parsed straight from the container headers.</p>
+<table>
+<thead><tr><th>Key</th><th>Type</th><th>Access</th><th>Applies to</th><th>Description</th><th>Example</th></tr></thead>
+<tbody><tr id="f-image.width">
+<td><code class="k">image.width</code><div class="lbl">Image Width</div></td>
+<td><span class="kind">integer</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">jpeg, png, webp, tiff, gif</td>
+<td>Pixel width — setting resizes and re-encodes the image (aspect kept when height unset; lossy for JPEG/WebP, drops embedded metadata).</td>
+<td><code>4000</code></td>
+</tr><tr id="f-image.height">
+<td><code class="k">image.height</code><div class="lbl">Image Height</div></td>
+<td><span class="kind">integer</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">jpeg, png, webp, tiff, gif</td>
+<td>Pixel height — setting resizes and re-encodes the image (aspect kept when width unset; lossy for JPEG/WebP, drops embedded metadata).</td>
+<td><code>3000</code></td>
+</tr><tr id="f-image.megapixels">
+<td><code class="k">image.megapixels</code><div class="lbl">Megapixels</div></td>
+<td><span class="kind">decimal</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">jpeg, png, webp, tiff, gif</td>
+<td>width × height in megapixels — setting resizes to that pixel count, keeping the aspect ratio.</td>
+<td><code>12.0</code></td>
+</tr><tr id="f-image.bit_depth">
+<td><code class="k">image.bit_depth</code><div class="lbl">Bit Depth</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">jpeg, png, webp, tiff, gif</td>
+<td>Bits per channel — set to 8 or 16 (16-bit needs PNG/TIFF; JPEG/GIF/WebP stay 8).</td>
+<td><code>8</code></td>
+</tr><tr id="f-image.color_type">
+<td><code class="k">image.color_type</code><div class="lbl">Color Type</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">jpeg, png, webp, tiff, gif</td>
+<td>Color model — set to grayscale, grayscale + alpha, rgb, rgba or indexed (re-encodes; alpha drops on JPEG).</td>
+<td><code>RGBA</code></td>
+</tr><tr id="f-image.interlace">
+<td><code class="k">image.interlace</code><div class="lbl">Interlace</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">jpeg, png, webp, tiff, gif</td>
+<td>Interlacing — 'progressive/interlaced' or 'baseline/non-interlaced' (JPEG: progressive scans; GIF: interlaced flag; PNG Adam7 not encodable).</td>
+<td><code>Non-Interlaced</code></td>
+</tr><tr id="f-image.compression">
+<td><code class="k">image.compression</code><div class="lbl">Compression</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">jpeg, png, webp, tiff, gif</td>
+<td>Compression — PNG: fast/default/best/uncompressed (or 0-9); JPEG: quality 1-100.</td>
+<td><code>Deflate</code></td>
+</tr></tbody></table></section><section class="ns" id="ns-exif">
+<h2><span class="nsbadge" style="--c:#3fd5ba">exif</span> <span class="nscount">22 fields</span></h2>
+<p class="blurb">EXIF tags inside JPEG, PNG (eXIf chunk), WebP and TIFF files.</p>
+<table>
+<thead><tr><th>Key</th><th>Type</th><th>Access</th><th>Applies to</th><th>Description</th><th>Example</th></tr></thead>
+<tbody><tr id="f-exif.image_description">
+<td><code class="k">exif.image_description</code><div class="lbl">Image Description</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">jpeg, png, webp, tiff</td>
+<td>Free-text description of the image (ImageDescription tag).</td>
+<td><code>Sunset over the Bosphorus</code></td>
+</tr><tr id="f-exif.make">
+<td><code class="k">exif.make</code><div class="lbl">Camera Make</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">jpeg, png, webp, tiff</td>
+<td>Manufacturer of the recording device (Make tag).</td>
+<td><code>Canon</code></td>
+</tr><tr id="f-exif.model">
+<td><code class="k">exif.model</code><div class="lbl">Camera Model</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">jpeg, png, webp, tiff</td>
+<td>Model name of the recording device (Model tag).</td>
+<td><code>EOS R5</code></td>
+</tr><tr id="f-exif.software">
+<td><code class="k">exif.software</code><div class="lbl">Software</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">jpeg, png, webp, tiff</td>
+<td>Software that produced the file (Software tag).</td>
+<td><code>Adobe Lightroom 7.0</code></td>
+</tr><tr id="f-exif.artist">
+<td><code class="k">exif.artist</code><div class="lbl">Artist</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">jpeg, png, webp, tiff</td>
+<td>Creator of the image (Artist tag).</td>
+<td><code>Jane Doe</code></td>
+</tr><tr id="f-exif.copyright">
+<td><code class="k">exif.copyright</code><div class="lbl">Copyright</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">jpeg, png, webp, tiff</td>
+<td>Copyright notice (Copyright tag).</td>
+<td><code>© 2026 Jane Doe</code></td>
+</tr><tr id="f-exif.user_comment">
+<td><code class="k">exif.user_comment</code><div class="lbl">User Comment</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">jpeg, png, webp, tiff</td>
+<td>Arbitrary user comment stored in the Exif IFD (UserComment tag).</td>
+<td><code>Shot during golden hour</code></td>
+</tr><tr id="f-exif.datetime">
+<td><code class="k">exif.datetime</code><div class="lbl">Date/Time</div></td>
+<td><span class="kind">datetime</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">jpeg, png, webp, tiff</td>
+<td>File change date and time (DateTime tag). Accepts ISO-8601.</td>
+<td><code>2026-03-15 10:30:00</code></td>
+</tr><tr id="f-exif.datetime_original">
+<td><code class="k">exif.datetime_original</code><div class="lbl">Date/Time Original</div></td>
+<td><span class="kind">datetime</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">jpeg, png, webp, tiff</td>
+<td>When the image was captured (DateTimeOriginal tag). Accepts ISO-8601.</td>
+<td><code>2026-03-15 10:30:00</code></td>
+</tr><tr id="f-exif.datetime_digitized">
+<td><code class="k">exif.datetime_digitized</code><div class="lbl">Date/Time Digitized</div></td>
+<td><span class="kind">datetime</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">jpeg, png, webp, tiff</td>
+<td>When the image was digitized (DateTimeDigitized tag). Accepts ISO-8601.</td>
+<td><code>2026-03-15 10:30:00</code></td>
+</tr><tr id="f-exif.orientation">
+<td><code class="k">exif.orientation</code><div class="lbl">Orientation</div></td>
+<td><span class="kind">integer</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">jpeg, png, webp, tiff</td>
+<td>Display orientation, 1-8 (Orientation tag). 1 = normal.</td>
+<td><code>1</code></td>
+</tr><tr id="f-exif.x_resolution">
+<td><code class="k">exif.x_resolution</code><div class="lbl">X Resolution</div></td>
+<td><span class="kind">rational</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">jpeg, png, webp, tiff</td>
+<td>Horizontal resolution in resolution units (XResolution tag).</td>
+<td><code>300</code></td>
+</tr><tr id="f-exif.y_resolution">
+<td><code class="k">exif.y_resolution</code><div class="lbl">Y Resolution</div></td>
+<td><span class="kind">rational</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">jpeg, png, webp, tiff</td>
+<td>Vertical resolution in resolution units (YResolution tag).</td>
+<td><code>300</code></td>
+</tr><tr id="f-exif.resolution_unit">
+<td><code class="k">exif.resolution_unit</code><div class="lbl">Resolution Unit</div></td>
+<td><span class="kind">integer</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">jpeg, png, webp, tiff</td>
+<td>Unit for X/Y resolution (ResolutionUnit tag). 2 = inch, 3 = cm.</td>
+<td><code>2</code></td>
+</tr><tr id="f-exif.exposure_time">
+<td><code class="k">exif.exposure_time</code><div class="lbl">Exposure Time</div></td>
+<td><span class="kind">rational</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">jpeg, png, webp, tiff</td>
+<td>Shutter speed in seconds (ExposureTime tag), e.g. &quot;1/125&quot;.</td>
+<td><code>1/125</code></td>
+</tr><tr id="f-exif.f_number">
+<td><code class="k">exif.f_number</code><div class="lbl">F Number</div></td>
+<td><span class="kind">rational</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">jpeg, png, webp, tiff</td>
+<td>Lens aperture (FNumber tag), e.g. &quot;5.6&quot; or &quot;56/10&quot;.</td>
+<td><code>5.6</code></td>
+</tr><tr id="f-exif.iso">
+<td><code class="k">exif.iso</code><div class="lbl">ISO</div></td>
+<td><span class="kind">integer</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">jpeg, png, webp, tiff</td>
+<td>Sensitivity (PhotographicSensitivity/ISO tag).</td>
+<td><code>400</code></td>
+</tr><tr id="f-exif.focal_length">
+<td><code class="k">exif.focal_length</code><div class="lbl">Focal Length</div></td>
+<td><span class="kind">rational</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">jpeg, png, webp, tiff</td>
+<td>Focal length in mm (FocalLength tag).</td>
+<td><code>35</code></td>
+</tr><tr id="f-exif.lens_model">
+<td><code class="k">exif.lens_model</code><div class="lbl">Lens Model</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">jpeg, png, webp, tiff</td>
+<td>Lens model name (LensModel tag).</td>
+<td><code>RF 24-105mm F4 L IS USM</code></td>
+</tr><tr id="f-exif.gps_latitude">
+<td><code class="k">exif.gps_latitude</code><div class="lbl">GPS Latitude</div></td>
+<td><span class="kind">gpscoord</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">jpeg, png, webp, tiff</td>
+<td>Latitude in decimal degrees; negative for south. Writes GPSLatitude + GPSLatitudeRef.</td>
+<td><code>41.0082</code></td>
+</tr><tr id="f-exif.gps_longitude">
+<td><code class="k">exif.gps_longitude</code><div class="lbl">GPS Longitude</div></td>
+<td><span class="kind">gpscoord</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">jpeg, png, webp, tiff</td>
+<td>Longitude in decimal degrees; negative for west. Writes GPSLongitude + GPSLongitudeRef.</td>
+<td><code>28.9784</code></td>
+</tr><tr id="f-exif.gps_altitude">
+<td><code class="k">exif.gps_altitude</code><div class="lbl">GPS Altitude</div></td>
+<td><span class="kind">gpsaltitude</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">jpeg, png, webp, tiff</td>
+<td>Altitude in meters; negative for below sea level. Writes GPSAltitude + GPSAltitudeRef.</td>
+<td><code>100</code></td>
+</tr></tbody></table></section><section class="ns" id="ns-png">
+<h2><span class="nsbadge" style="--c:#a994e6">png</span> <span class="nscount">10 fields</span></h2>
+<p class="blurb">PNG textual chunks (tEXt/iTXt/zTXt) — free-form keyword text.</p>
+<table>
+<thead><tr><th>Key</th><th>Type</th><th>Access</th><th>Applies to</th><th>Description</th><th>Example</th></tr></thead>
+<tbody><tr id="f-png.title">
+<td><code class="k">png.title</code><div class="lbl">Title</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">png</td>
+<td>PNG text chunk &quot;Title&quot;.</td>
+<td><code>Sunset</code></td>
+</tr><tr id="f-png.author">
+<td><code class="k">png.author</code><div class="lbl">Author</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">png</td>
+<td>PNG text chunk &quot;Author&quot;.</td>
+<td><code>Jane Doe</code></td>
+</tr><tr id="f-png.description">
+<td><code class="k">png.description</code><div class="lbl">Description</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">png</td>
+<td>PNG text chunk &quot;Description&quot;.</td>
+<td><code>Rendered frame 42</code></td>
+</tr><tr id="f-png.copyright">
+<td><code class="k">png.copyright</code><div class="lbl">Copyright</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">png</td>
+<td>PNG text chunk &quot;Copyright&quot;.</td>
+<td><code>© 2026 Jane Doe</code></td>
+</tr><tr id="f-png.creation_time">
+<td><code class="k">png.creation_time</code><div class="lbl">Creation Time</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">png</td>
+<td>PNG text chunk &quot;Creation Time&quot; (stored as text).</td>
+<td><code>2026-03-15 10:30:00</code></td>
+</tr><tr id="f-png.software">
+<td><code class="k">png.software</code><div class="lbl">Software</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">png</td>
+<td>PNG text chunk &quot;Software&quot;.</td>
+<td><code>Blender 4.2</code></td>
+</tr><tr id="f-png.disclaimer">
+<td><code class="k">png.disclaimer</code><div class="lbl">Disclaimer</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">png</td>
+<td>PNG text chunk &quot;Disclaimer&quot;.</td>
+<td><code>For internal use only</code></td>
+</tr><tr id="f-png.warning">
+<td><code class="k">png.warning</code><div class="lbl">Warning</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">png</td>
+<td>PNG text chunk &quot;Warning&quot;.</td>
+<td><code>Draft render</code></td>
+</tr><tr id="f-png.source">
+<td><code class="k">png.source</code><div class="lbl">Source</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">png</td>
+<td>PNG text chunk &quot;Source&quot;.</td>
+<td><code>Render farm node 3</code></td>
+</tr><tr id="f-png.comment">
+<td><code class="k">png.comment</code><div class="lbl">Comment</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">png</td>
+<td>PNG text chunk &quot;Comment&quot;.</td>
+<td><code>Post-processed</code></td>
+</tr></tbody></table></section><section class="ns" id="ns-pdf">
+<h2><span class="nsbadge" style="--c:#eeb363">pdf</span> <span class="nscount">12 fields</span></h2>
+<p class="blurb">PDF document-information dictionary plus structural facts.</p>
+<table>
+<thead><tr><th>Key</th><th>Type</th><th>Access</th><th>Applies to</th><th>Description</th><th>Example</th></tr></thead>
+<tbody><tr id="f-pdf.title">
+<td><code class="k">pdf.title</code><div class="lbl">Title</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">pdf</td>
+<td>Document title (Info dictionary /Title).</td>
+<td><code>Quarterly Report</code></td>
+</tr><tr id="f-pdf.author">
+<td><code class="k">pdf.author</code><div class="lbl">Author</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">pdf</td>
+<td>Document author (Info dictionary /Author).</td>
+<td><code>Jane Doe</code></td>
+</tr><tr id="f-pdf.subject">
+<td><code class="k">pdf.subject</code><div class="lbl">Subject</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">pdf</td>
+<td>Document subject (Info dictionary /Subject).</td>
+<td><code>Q1 financial summary</code></td>
+</tr><tr id="f-pdf.keywords">
+<td><code class="k">pdf.keywords</code><div class="lbl">Keywords</div></td>
+<td><span class="kind">textlist</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">pdf</td>
+<td>Comma-separated keywords (Info dictionary /Keywords).</td>
+<td><code>finance, quarterly, 2026</code></td>
+</tr><tr id="f-pdf.creator">
+<td><code class="k">pdf.creator</code><div class="lbl">Creator</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">pdf</td>
+<td>Application that created the original document (/Creator).</td>
+<td><code>Microsoft Word</code></td>
+</tr><tr id="f-pdf.producer">
+<td><code class="k">pdf.producer</code><div class="lbl">Producer</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">pdf</td>
+<td>Application that produced the PDF (/Producer).</td>
+<td><code>metaedit 0.1</code></td>
+</tr><tr id="f-pdf.creation_date">
+<td><code class="k">pdf.creation_date</code><div class="lbl">Creation Date</div></td>
+<td><span class="kind">datetime</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">pdf</td>
+<td>PDF creation date (/CreationDate). Accepts ISO-8601 or PDF date format.</td>
+<td><code>2026-03-15 10:30:00</code></td>
+</tr><tr id="f-pdf.mod_date">
+<td><code class="k">pdf.mod_date</code><div class="lbl">Modification Date</div></td>
+<td><span class="kind">datetime</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">pdf</td>
+<td>PDF modification date (/ModDate). Accepts ISO-8601 or PDF date format.</td>
+<td><code>2026-03-15 10:30:00</code></td>
+</tr><tr id="f-pdf.trapped">
+<td><code class="k">pdf.trapped</code><div class="lbl">Trapped</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">pdf</td>
+<td>Trapping status (/Trapped): True, False, or Unknown.</td>
+<td><code>False</code></td>
+</tr><tr id="f-pdf.page_count">
+<td><code class="k">pdf.page_count</code><div class="lbl">Page Count</div></td>
+<td><span class="kind">integer</span></td>
+<td><span class="rw ro">read&#8209;only</span></td>
+<td class="dim">pdf</td>
+<td>Number of pages in the document.</td>
+<td><code>12</code></td>
+</tr><tr id="f-pdf.version">
+<td><code class="k">pdf.version</code><div class="lbl">PDF Version</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">pdf</td>
+<td>PDF specification version declared in the file header (%PDF-x.y).</td>
+<td><code>1.7</code></td>
+</tr><tr id="f-pdf.encrypted">
+<td><code class="k">pdf.encrypted</code><div class="lbl">Encrypted</div></td>
+<td><span class="kind">boolean</span></td>
+<td><span class="rw ro">read&#8209;only</span></td>
+<td class="dim">pdf</td>
+<td>Whether the document is password-protected/encrypted.</td>
+<td><code>false</code></td>
+</tr></tbody></table></section><section class="ns" id="ns-xmp">
+<h2><span class="nsbadge" style="--c:#f0a0be">xmp</span> <span class="nscount">1 fields</span></h2>
+<p class="blurb">Raw XMP packets — currently read-only.</p>
+<table>
+<thead><tr><th>Key</th><th>Type</th><th>Access</th><th>Applies to</th><th>Description</th><th>Example</th></tr></thead>
+<tbody><tr id="f-xmp.packet">
+<td><code class="k">xmp.packet</code><div class="lbl">XMP Packet</div></td>
+<td><span class="kind">raw</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">jpeg, png, webp, pdf</td>
+<td>Raw XMP metadata packet — set to inject/replace it, remove to strip it. JPEG: APP1 segment, WebP: XMP chunk, PNG: XML:com.adobe.xmp iTXt, PDF: catalog Metadata stream.</td>
+<td><code>&lt;x:xmpmeta xmlns:x=&quot;adobe:ns:meta/&quot;&gt;&lt;rdf:RDF/&gt;&lt;/x:xmpmeta&gt;</code></td>
+</tr></tbody></table></section><section class="ns" id="ns-audio">
+<h2><span class="nsbadge" style="--c:#78c8f5">audio</span> <span class="nscount">23 fields</span></h2>
+<p class="blurb">Audio tags via lofty — ID3v2, Vorbis comments, MP4 ilst, RIFF INFO.</p>
+<table>
+<thead><tr><th>Key</th><th>Type</th><th>Access</th><th>Applies to</th><th>Description</th><th>Example</th></tr></thead>
+<tbody><tr id="f-audio.title">
+<td><code class="k">audio.title</code><div class="lbl">Title</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">mp3, flac, ogg, m4a, wav</td>
+<td>Track title (ID3 TIT2 / Vorbis TITLE / MP4 ©nam).</td>
+<td><code>Bohemian Rhapsody</code></td>
+</tr><tr id="f-audio.artist">
+<td><code class="k">audio.artist</code><div class="lbl">Artist</div></td>
+<td><span class="kind">textlist</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">mp3, flac, ogg, m4a, wav</td>
+<td>Track artist(s), comma separated.</td>
+<td><code>Queen</code></td>
+</tr><tr id="f-audio.album">
+<td><code class="k">audio.album</code><div class="lbl">Album</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">mp3, flac, ogg, m4a, wav</td>
+<td>Album name.</td>
+<td><code>A Night at the Opera</code></td>
+</tr><tr id="f-audio.album_artist">
+<td><code class="k">audio.album_artist</code><div class="lbl">Album Artist</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">mp3, flac, ogg, m4a, wav</td>
+<td>Artist credited for the whole album.</td>
+<td><code>Queen</code></td>
+</tr><tr id="f-audio.genre">
+<td><code class="k">audio.genre</code><div class="lbl">Genre</div></td>
+<td><span class="kind">textlist</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">mp3, flac, ogg, m4a, wav</td>
+<td>Genre(s), comma separated.</td>
+<td><code>Rock</code></td>
+</tr><tr id="f-audio.year">
+<td><code class="k">audio.year</code><div class="lbl">Year</div></td>
+<td><span class="kind">integer</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">mp3, flac, ogg, m4a, wav</td>
+<td>Release year / recording date.</td>
+<td><code>1975</code></td>
+</tr><tr id="f-audio.track">
+<td><code class="k">audio.track</code><div class="lbl">Track Number</div></td>
+<td><span class="kind">integer</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">mp3, flac, ogg, m4a, wav</td>
+<td>Track number within the album.</td>
+<td><code>11</code></td>
+</tr><tr id="f-audio.track_total">
+<td><code class="k">audio.track_total</code><div class="lbl">Track Total</div></td>
+<td><span class="kind">integer</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">mp3, flac, ogg, m4a, wav</td>
+<td>Total number of tracks on the album.</td>
+<td><code>12</code></td>
+</tr><tr id="f-audio.disc">
+<td><code class="k">audio.disc</code><div class="lbl">Disc Number</div></td>
+<td><span class="kind">integer</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">mp3, flac, ogg, m4a, wav</td>
+<td>Disc number for multi-disc releases.</td>
+<td><code>1</code></td>
+</tr><tr id="f-audio.disc_total">
+<td><code class="k">audio.disc_total</code><div class="lbl">Disc Total</div></td>
+<td><span class="kind">integer</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">mp3, flac, ogg, m4a, wav</td>
+<td>Total number of discs.</td>
+<td><code>2</code></td>
+</tr><tr id="f-audio.composer">
+<td><code class="k">audio.composer</code><div class="lbl">Composer</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">mp3, flac, ogg, m4a, wav</td>
+<td>Composer credit.</td>
+<td><code>Freddie Mercury</code></td>
+</tr><tr id="f-audio.comment">
+<td><code class="k">audio.comment</code><div class="lbl">Comment</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">mp3, flac, ogg, m4a, wav</td>
+<td>Free-text comment.</td>
+<td><code>ripped from CD</code></td>
+</tr><tr id="f-audio.copyright">
+<td><code class="k">audio.copyright</code><div class="lbl">Copyright</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">mp3, flac, ogg, m4a, wav</td>
+<td>Copyright notice.</td>
+<td><code>© 1975 EMI</code></td>
+</tr><tr id="f-audio.encoder">
+<td><code class="k">audio.encoder</code><div class="lbl">Encoder</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">mp3, flac, ogg, m4a, wav</td>
+<td>Software/hardware that encoded the file.</td>
+<td><code>metaedit</code></td>
+</tr><tr id="f-audio.lyrics">
+<td><code class="k">audio.lyrics</code><div class="lbl">Lyrics</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">mp3, flac, ogg, m4a, wav</td>
+<td>Unsynchronized lyrics text.</td>
+<td>—</td>
+</tr><tr id="f-audio.duration">
+<td><code class="k">audio.duration</code><div class="lbl">Duration</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ro">read&#8209;only</span></td>
+<td class="dim">mp3, flac, ogg, m4a, wav</td>
+<td>Playback length, human readable.</td>
+<td><code>5:55</code></td>
+</tr><tr id="f-audio.duration_seconds">
+<td><code class="k">audio.duration_seconds</code><div class="lbl">Duration (seconds)</div></td>
+<td><span class="kind">decimal</span></td>
+<td><span class="rw ro">read&#8209;only</span></td>
+<td class="dim">mp3, flac, ogg, m4a, wav</td>
+<td>Playback length in seconds.</td>
+<td><code>355.1</code></td>
+</tr><tr id="f-audio.bitrate_kbps">
+<td><code class="k">audio.bitrate_kbps</code><div class="lbl">Bitrate</div></td>
+<td><span class="kind">integer</span></td>
+<td><span class="rw ro">read&#8209;only</span></td>
+<td class="dim">mp3, flac, ogg, m4a, wav</td>
+<td>Overall bitrate in kbit/s.</td>
+<td><code>320</code></td>
+</tr><tr id="f-audio.sample_rate_hz">
+<td><code class="k">audio.sample_rate_hz</code><div class="lbl">Sample Rate</div></td>
+<td><span class="kind">integer</span></td>
+<td><span class="rw ro">read&#8209;only</span></td>
+<td class="dim">mp3, flac, ogg, m4a, wav</td>
+<td>Sample rate in Hz.</td>
+<td><code>44100</code></td>
+</tr><tr id="f-audio.channels">
+<td><code class="k">audio.channels</code><div class="lbl">Channels</div></td>
+<td><span class="kind">integer</span></td>
+<td><span class="rw ro">read&#8209;only</span></td>
+<td class="dim">mp3, flac, ogg, m4a, wav</td>
+<td>Number of audio channels.</td>
+<td><code>2</code></td>
+</tr><tr id="f-audio.codec">
+<td><code class="k">audio.codec</code><div class="lbl">Codec</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ro">read&#8209;only</span></td>
+<td class="dim">mp3, flac, ogg, m4a, wav</td>
+<td>Audio codec (mp3, flac, vorbis, aac, pcm…).</td>
+<td><code>flac</code></td>
+</tr><tr id="f-audio.tag_type">
+<td><code class="k">audio.tag_type</code><div class="lbl">Tag Type</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ro">read&#8209;only</span></td>
+<td class="dim">mp3, flac, ogg, m4a, wav</td>
+<td>Metadata container used (ID3v2.4, VorbisComment, ilst…).</td>
+<td><code>ID3v2.4</code></td>
+</tr><tr id="f-audio.pictures">
+<td><code class="k">audio.pictures</code><div class="lbl">Embedded Pictures</div></td>
+<td><span class="kind">integer</span></td>
+<td><span class="rw ro">read&#8209;only</span></td>
+<td class="dim">mp3, flac, ogg, m4a, wav</td>
+<td>Number of embedded pictures (album art).</td>
+<td><code>1</code></td>
+</tr></tbody></table></section><section class="ns" id="ns-video">
+<h2><span class="nsbadge" style="--c:#eb82a0">video</span> <span class="nscount">16 fields</span></h2>
+<p class="blurb">Video container tags — MP4/M4A atoms, MKV/WebM EBML tags, AVI INFO.</p>
+<table>
+<thead><tr><th>Key</th><th>Type</th><th>Access</th><th>Applies to</th><th>Description</th><th>Example</th></tr></thead>
+<tbody><tr id="f-video.title">
+<td><code class="k">video.title</code><div class="lbl">Title</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">mp4, mkv, avi</td>
+<td>Video title.</td>
+<td><code>Trip to Istanbul</code></td>
+</tr><tr id="f-video.artist">
+<td><code class="k">video.artist</code><div class="lbl">Artist</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">mp4, mkv, avi</td>
+<td>Artist / creator.</td>
+<td><code>Jane</code></td>
+</tr><tr id="f-video.album">
+<td><code class="k">video.album</code><div class="lbl">Album</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">mp4, mkv, avi</td>
+<td>Album the video belongs to.</td>
+<td>—</td>
+</tr><tr id="f-video.genre">
+<td><code class="k">video.genre</code><div class="lbl">Genre</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">mp4, mkv, avi</td>
+<td>Genre.</td>
+<td><code>Documentary</code></td>
+</tr><tr id="f-video.year">
+<td><code class="k">video.year</code><div class="lbl">Year</div></td>
+<td><span class="kind">integer</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">mp4, mkv, avi</td>
+<td>Release year.</td>
+<td><code>2024</code></td>
+</tr><tr id="f-video.comment">
+<td><code class="k">video.comment</code><div class="lbl">Comment</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">mp4, mkv, avi</td>
+<td>Free-text comment.</td>
+<td>—</td>
+</tr><tr id="f-video.description">
+<td><code class="k">video.description</code><div class="lbl">Description</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">mp4, mkv, avi</td>
+<td>Long-form description / synopsis.</td>
+<td>—</td>
+</tr><tr id="f-video.copyright">
+<td><code class="k">video.copyright</code><div class="lbl">Copyright</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">mp4, mkv, avi</td>
+<td>Copyright notice.</td>
+<td>—</td>
+</tr><tr id="f-video.encoder">
+<td><code class="k">video.encoder</code><div class="lbl">Encoder</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">mp4, mkv, avi</td>
+<td>Encoding software.</td>
+<td><code>HandBrake 1.7</code></td>
+</tr><tr id="f-video.duration_seconds">
+<td><code class="k">video.duration_seconds</code><div class="lbl">Duration (seconds)</div></td>
+<td><span class="kind">decimal</span></td>
+<td><span class="rw ro">read&#8209;only</span></td>
+<td class="dim">mp4, mkv, avi</td>
+<td>Playback length in seconds.</td>
+<td><code>5420.4</code></td>
+</tr><tr id="f-video.duration">
+<td><code class="k">video.duration</code><div class="lbl">Duration</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ro">read&#8209;only</span></td>
+<td class="dim">mp4, mkv, avi</td>
+<td>Playback length, human readable.</td>
+<td><code>1:30:20</code></td>
+</tr><tr id="f-video.width">
+<td><code class="k">video.width</code><div class="lbl">Width</div></td>
+<td><span class="kind">integer</span></td>
+<td><span class="rw ro">read&#8209;only</span></td>
+<td class="dim">mp4, mkv, avi</td>
+<td>Video frame width in pixels.</td>
+<td><code>1920</code></td>
+</tr><tr id="f-video.height">
+<td><code class="k">video.height</code><div class="lbl">Height</div></td>
+<td><span class="kind">integer</span></td>
+<td><span class="rw ro">read&#8209;only</span></td>
+<td class="dim">mp4, mkv, avi</td>
+<td>Video frame height in pixels.</td>
+<td><code>1080</code></td>
+</tr><tr id="f-video.fps">
+<td><code class="k">video.fps</code><div class="lbl">Frame Rate</div></td>
+<td><span class="kind">decimal</span></td>
+<td><span class="rw ro">read&#8209;only</span></td>
+<td class="dim">mp4, mkv, avi</td>
+<td>Average frames per second.</td>
+<td><code>23.976</code></td>
+</tr><tr id="f-video.codec">
+<td><code class="k">video.codec</code><div class="lbl">Codec</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ro">read&#8209;only</span></td>
+<td class="dim">mp4, mkv, avi</td>
+<td>Primary video codec (h264, hevc, vp9…).</td>
+<td><code>h264</code></td>
+</tr><tr id="f-video.tag_type">
+<td><code class="k">video.tag_type</code><div class="lbl">Tag Type</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ro">read&#8209;only</span></td>
+<td class="dim">mp4, mkv, avi</td>
+<td>Metadata container used (ilst, EBML Tags, AVI INFO…).</td>
+<td><code>MP4 ilst</code></td>
+</tr></tbody></table></section><section class="ns" id="ns-office">
+<h2><span class="nsbadge" style="--c:#78a0eb">office</span> <span class="nscount">13 fields</span></h2>
+<p class="blurb">Office document properties — OOXML core/app.xml and ODF meta.xml.</p>
+<table>
+<thead><tr><th>Key</th><th>Type</th><th>Access</th><th>Applies to</th><th>Description</th><th>Example</th></tr></thead>
+<tbody><tr id="f-office.title">
+<td><code class="k">office.title</code><div class="lbl">Title</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">office</td>
+<td>Document title (dc:title / core.xml).</td>
+<td><code>Quarterly Report</code></td>
+</tr><tr id="f-office.subject">
+<td><code class="k">office.subject</code><div class="lbl">Subject</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">office</td>
+<td>Document subject.</td>
+<td>—</td>
+</tr><tr id="f-office.creator">
+<td><code class="k">office.creator</code><div class="lbl">Creator</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">office</td>
+<td>Author of the document.</td>
+<td><code>Jane Doe</code></td>
+</tr><tr id="f-office.keywords">
+<td><code class="k">office.keywords</code><div class="lbl">Keywords</div></td>
+<td><span class="kind">textlist</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">office</td>
+<td>Keywords, comma separated.</td>
+<td><code>budget, q3</code></td>
+</tr><tr id="f-office.description">
+<td><code class="k">office.description</code><div class="lbl">Description</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">office</td>
+<td>Document description / comments.</td>
+<td>—</td>
+</tr><tr id="f-office.last_modified_by">
+<td><code class="k">office.last_modified_by</code><div class="lbl">Last Modified By</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">office</td>
+<td>Name of the last person to modify.</td>
+<td>—</td>
+</tr><tr id="f-office.category">
+<td><code class="k">office.category</code><div class="lbl">Category</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">office</td>
+<td>Document category.</td>
+<td>—</td>
+</tr><tr id="f-office.revision">
+<td><code class="k">office.revision</code><div class="lbl">Revision</div></td>
+<td><span class="kind">integer</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">office</td>
+<td>Revision number.</td>
+<td><code>3</code></td>
+</tr><tr id="f-office.created">
+<td><code class="k">office.created</code><div class="lbl">Created</div></td>
+<td><span class="kind">datetime</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">office</td>
+<td>Creation timestamp (dcterms:created).</td>
+<td><code>2024-01-15 09:30:00</code></td>
+</tr><tr id="f-office.modified">
+<td><code class="k">office.modified</code><div class="lbl">Modified</div></td>
+<td><span class="kind">datetime</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">office</td>
+<td>Last-modified timestamp (dcterms:modified).</td>
+<td><code>2024-01-20 14:00:00</code></td>
+</tr><tr id="f-office.flavor">
+<td><code class="k">office.flavor</code><div class="lbl">Office Flavor</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ro">read&#8209;only</span></td>
+<td class="dim">office</td>
+<td>Document family (docx, xlsx, pptx, odt…).</td>
+<td><code>docx</code></td>
+</tr><tr id="f-office.application">
+<td><code class="k">office.application</code><div class="lbl">Application</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">office</td>
+<td>Application that created the file (app.xml / meta:generator).</td>
+<td><code>Microsoft Office Word</code></td>
+</tr><tr id="f-office.company">
+<td><code class="k">office.company</code><div class="lbl">Company</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">office</td>
+<td>Company name (app.xml, OOXML only).</td>
+<td>—</td>
+</tr></tbody></table></section><section class="ns" id="ns-epub">
+<h2><span class="nsbadge" style="--c:#c8a06e">epub</span> <span class="nscount">9 fields</span></h2>
+<p class="blurb">EPUB package-document metadata (OPF dc:* elements).</p>
+<table>
+<thead><tr><th>Key</th><th>Type</th><th>Access</th><th>Applies to</th><th>Description</th><th>Example</th></tr></thead>
+<tbody><tr id="f-epub.title">
+<td><code class="k">epub.title</code><div class="lbl">Title</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">epub</td>
+<td>dc:title in the OPF package document.</td>
+<td><code>The Odyssey</code></td>
+</tr><tr id="f-epub.creator">
+<td><code class="k">epub.creator</code><div class="lbl">Creator</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">epub</td>
+<td>dc:creator — primary author.</td>
+<td><code>Homer</code></td>
+</tr><tr id="f-epub.language">
+<td><code class="k">epub.language</code><div class="lbl">Language</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">epub</td>
+<td>dc:language (RFC 5646 code).</td>
+<td><code>en</code></td>
+</tr><tr id="f-epub.publisher">
+<td><code class="k">epub.publisher</code><div class="lbl">Publisher</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">epub</td>
+<td>dc:publisher.</td>
+<td>—</td>
+</tr><tr id="f-epub.description">
+<td><code class="k">epub.description</code><div class="lbl">Description</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">epub</td>
+<td>dc:description.</td>
+<td>—</td>
+</tr><tr id="f-epub.subject">
+<td><code class="k">epub.subject</code><div class="lbl">Subject</div></td>
+<td><span class="kind">textlist</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">epub</td>
+<td>dc:subject — topics, comma separated.</td>
+<td><code>epic, greek</code></td>
+</tr><tr id="f-epub.identifier">
+<td><code class="k">epub.identifier</code><div class="lbl">Identifier</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">epub</td>
+<td>dc:identifier (ISBN, UUID…).</td>
+<td><code>urn:uuid:…</code></td>
+</tr><tr id="f-epub.rights">
+<td><code class="k">epub.rights</code><div class="lbl">Rights</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">epub</td>
+<td>dc:rights — rights statement.</td>
+<td><code>Public domain</code></td>
+</tr><tr id="f-epub.date">
+<td><code class="k">epub.date</code><div class="lbl">Date</div></td>
+<td><span class="kind">datetime</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">epub</td>
+<td>dc:date — publication date.</td>
+<td><code>2020-05-01</code></td>
+</tr></tbody></table></section><section class="ns" id="ns-archive">
+<h2><span class="nsbadge" style="--c:#d2aa50">archive</span> <span class="nscount">5 fields</span></h2>
+<p class="blurb">Archive-level metadata — ZIP EOCD comments and container facts.</p>
+<table>
+<thead><tr><th>Key</th><th>Type</th><th>Access</th><th>Applies to</th><th>Description</th><th>Example</th></tr></thead>
+<tbody><tr id="f-archive.comment">
+<td><code class="k">archive.comment</code><div class="lbl">Archive Comment</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">zip, rar, 7z</td>
+<td>Archive-level comment stored in the EOCD (ZIP) or archive header.</td>
+<td><code>backup from 2024</code></td>
+</tr><tr id="f-archive.format">
+<td><code class="k">archive.format</code><div class="lbl">Archive Format</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ro">read&#8209;only</span></td>
+<td class="dim">zip, rar, 7z</td>
+<td>Container format and version (ZIP, RAR4, RAR5, 7z).</td>
+<td><code>ZIP</code></td>
+</tr><tr id="f-archive.file_count">
+<td><code class="k">archive.file_count</code><div class="lbl">File Count</div></td>
+<td><span class="kind">integer</span></td>
+<td><span class="rw ro">read&#8209;only</span></td>
+<td class="dim">zip, rar, 7z</td>
+<td>Number of stored entries.</td>
+<td><code>42</code></td>
+</tr><tr id="f-archive.compressed_size">
+<td><code class="k">archive.compressed_size</code><div class="lbl">Compressed Size</div></td>
+<td><span class="kind">integer</span></td>
+<td><span class="rw ro">read&#8209;only</span></td>
+<td class="dim">zip, rar, 7z</td>
+<td>Total compressed size of all entries.</td>
+<td><code>1048576</code></td>
+</tr><tr id="f-archive.uncompressed_size">
+<td><code class="k">archive.uncompressed_size</code><div class="lbl">Uncompressed Size</div></td>
+<td><span class="kind">integer</span></td>
+<td><span class="rw ro">read&#8209;only</span></td>
+<td class="dim">zip, rar, 7z</td>
+<td>Total uncompressed size of all entries.</td>
+<td><code>2097152</code></td>
+</tr></tbody></table></section><section class="ns" id="ns-pe">
+<h2><span class="nsbadge" style="--c:#a0a0af">pe</span> <span class="nscount">11 fields</span></h2>
+<p class="blurb">PE/COFF executable headers and VERSIONINFO resources — read-only.</p>
+<table>
+<thead><tr><th>Key</th><th>Type</th><th>Access</th><th>Applies to</th><th>Description</th><th>Example</th></tr></thead>
+<tbody><tr id="f-pe.file_description">
+<td><code class="k">pe.file_description</code><div class="lbl">File Description</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ro">read&#8209;only</span></td>
+<td class="dim">exe</td>
+<td>VERSIONINFO FileDescription.</td>
+<td><code>metaedit GUI</code></td>
+</tr><tr id="f-pe.product_name">
+<td><code class="k">pe.product_name</code><div class="lbl">Product Name</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ro">read&#8209;only</span></td>
+<td class="dim">exe</td>
+<td>VERSIONINFO ProductName.</td>
+<td><code>metaedit</code></td>
+</tr><tr id="f-pe.company_name">
+<td><code class="k">pe.company_name</code><div class="lbl">Company Name</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ro">read&#8209;only</span></td>
+<td class="dim">exe</td>
+<td>VERSIONINFO CompanyName.</td>
+<td>—</td>
+</tr><tr id="f-pe.file_version">
+<td><code class="k">pe.file_version</code><div class="lbl">File Version</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ro">read&#8209;only</span></td>
+<td class="dim">exe</td>
+<td>VERSIONINFO FileVersion string.</td>
+<td><code>0.1.0.0</code></td>
+</tr><tr id="f-pe.product_version">
+<td><code class="k">pe.product_version</code><div class="lbl">Product Version</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ro">read&#8209;only</span></td>
+<td class="dim">exe</td>
+<td>VERSIONINFO ProductVersion string.</td>
+<td>—</td>
+</tr><tr id="f-pe.original_filename">
+<td><code class="k">pe.original_filename</code><div class="lbl">Original Filename</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ro">read&#8209;only</span></td>
+<td class="dim">exe</td>
+<td>VERSIONINFO OriginalFilename.</td>
+<td>—</td>
+</tr><tr id="f-pe.internal_name">
+<td><code class="k">pe.internal_name</code><div class="lbl">Internal Name</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ro">read&#8209;only</span></td>
+<td class="dim">exe</td>
+<td>VERSIONINFO InternalName.</td>
+<td>—</td>
+</tr><tr id="f-pe.legal_copyright">
+<td><code class="k">pe.legal_copyright</code><div class="lbl">Legal Copyright</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ro">read&#8209;only</span></td>
+<td class="dim">exe</td>
+<td>VERSIONINFO LegalCopyright.</td>
+<td><code>MIT License</code></td>
+</tr><tr id="f-pe.machine">
+<td><code class="k">pe.machine</code><div class="lbl">Machine</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ro">read&#8209;only</span></td>
+<td class="dim">exe</td>
+<td>Target CPU architecture (x86_64, ARM64…).</td>
+<td><code>x86_64</code></td>
+</tr><tr id="f-pe.subsystem">
+<td><code class="k">pe.subsystem</code><div class="lbl">Subsystem</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ro">read&#8209;only</span></td>
+<td class="dim">exe</td>
+<td>Required subsystem (console / GUI / EFI).</td>
+<td><code>Windows GUI</code></td>
+</tr><tr id="f-pe.image_type">
+<td><code class="k">pe.image_type</code><div class="lbl">Image Type</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ro">read&#8209;only</span></td>
+<td class="dim">exe</td>
+<td>PE32 / PE32+ / ROM, plus EXE vs DLL.</td>
+<td><code>PE32+ executable</code></td>
+</tr></tbody></table></section><section class="ns" id="ns-font">
+<h2><span class="nsbadge" style="--c:#96bec8">font</span> <span class="nscount">11 fields</span></h2>
+<p class="blurb">sfnt name-table records — TTF/OTF/TTC font metadata.</p>
+<table>
+<thead><tr><th>Key</th><th>Type</th><th>Access</th><th>Applies to</th><th>Description</th><th>Example</th></tr></thead>
+<tbody><tr id="f-font.family">
+<td><code class="k">font.family</code><div class="lbl">Font Family</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">font</td>
+<td>Typographic family name (name IDs 16 and 1 are written together).</td>
+<td><code>Segoe UI</code></td>
+</tr><tr id="f-font.subfamily">
+<td><code class="k">font.subfamily</code><div class="lbl">Subfamily</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">font</td>
+<td>Style within the family (name IDs 17 and 2).</td>
+<td><code>Regular</code></td>
+</tr><tr id="f-font.full_name">
+<td><code class="k">font.full_name</code><div class="lbl">Full Name</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">font</td>
+<td>Full font name (name ID 4).</td>
+<td><code>Segoe UI Regular</code></td>
+</tr><tr id="f-font.postscript_name">
+<td><code class="k">font.postscript_name</code><div class="lbl">PostScript Name</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">font</td>
+<td>PostScript name (name ID 6).</td>
+<td><code>SegoeUI</code></td>
+</tr><tr id="f-font.version">
+<td><code class="k">font.version</code><div class="lbl">Version</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">font</td>
+<td>Version string (name ID 5).</td>
+<td><code>Version 5.62</code></td>
+</tr><tr id="f-font.copyright">
+<td><code class="k">font.copyright</code><div class="lbl">Copyright</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">font</td>
+<td>Copyright notice (name ID 0).</td>
+<td>—</td>
+</tr><tr id="f-font.designer">
+<td><code class="k">font.designer</code><div class="lbl">Designer</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">font</td>
+<td>Designer (name ID 9).</td>
+<td>—</td>
+</tr><tr id="f-font.vendor">
+<td><code class="k">font.vendor</code><div class="lbl">Vendor</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">font</td>
+<td>Manufacturer/vendor (name ID 8).</td>
+<td><code>Microsoft Corporation</code></td>
+</tr><tr id="f-font.description">
+<td><code class="k">font.description</code><div class="lbl">Description</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">font</td>
+<td>Description (name ID 10).</td>
+<td>—</td>
+</tr><tr id="f-font.units_per_em">
+<td><code class="k">font.units_per_em</code><div class="lbl">Units Per Em</div></td>
+<td><span class="kind">integer</span></td>
+<td><span class="rw ro">read&#8209;only</span></td>
+<td class="dim">font</td>
+<td>Design units per em (head table).</td>
+<td><code>2048</code></td>
+</tr><tr id="f-font.format">
+<td><code class="k">font.format</code><div class="lbl">Format</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ro">read&#8209;only</span></td>
+<td class="dim">font</td>
+<td>SFNT flavor (TrueType, OpenType/CFF, collection).</td>
+<td><code>TrueType</code></td>
+</tr></tbody></table></section><section class="ns" id="ns-svg">
+<h2><span class="nsbadge" style="--c:#b4d278">svg</span> <span class="nscount">6 fields</span></h2>
+<p class="blurb">SVG document metadata — title, desc and Dublin Core elements.</p>
+<table>
+<thead><tr><th>Key</th><th>Type</th><th>Access</th><th>Applies to</th><th>Description</th><th>Example</th></tr></thead>
+<tbody><tr id="f-svg.title">
+<td><code class="k">svg.title</code><div class="lbl">Title</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">svg</td>
+<td>&lt;title&gt; element inside the svg root.</td>
+<td><code>logo</code></td>
+</tr><tr id="f-svg.description">
+<td><code class="k">svg.description</code><div class="lbl">Description</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">svg</td>
+<td>&lt;desc&gt; element inside the svg root.</td>
+<td>—</td>
+</tr><tr id="f-svg.creator">
+<td><code class="k">svg.creator</code><div class="lbl">Creator</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">svg</td>
+<td>dc:creator inside &lt;metadata&gt;.</td>
+<td>—</td>
+</tr><tr id="f-svg.width">
+<td><code class="k">svg.width</code><div class="lbl">Width</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">svg</td>
+<td>Declared width attribute on the root element.</td>
+<td><code>640</code></td>
+</tr><tr id="f-svg.height">
+<td><code class="k">svg.height</code><div class="lbl">Height</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">svg</td>
+<td>Declared height attribute on the root element.</td>
+<td><code>480</code></td>
+</tr><tr id="f-svg.viewbox">
+<td><code class="k">svg.viewbox</code><div class="lbl">ViewBox</div></td>
+<td><span class="kind">text</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">svg</td>
+<td>viewBox attribute value on the root element.</td>
+<td><code>0 0 640 480</code></td>
+</tr></tbody></table></section><section class="ns" id="ns-fs">
+<h2><span class="nsbadge" style="--c:#8caad2">fs</span> <span class="nscount">3 fields</span></h2>
+<p class="blurb">Filesystem timestamps — writable for every file type.</p>
+<table>
+<thead><tr><th>Key</th><th>Type</th><th>Access</th><th>Applies to</th><th>Description</th><th>Example</th></tr></thead>
+<tbody><tr id="f-fs.modified">
+<td><code class="k">fs.modified</code><div class="lbl">Modified Time</div></td>
+<td><span class="kind">datetime</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">all</td>
+<td>Last content-modification timestamp of the file.</td>
+<td><code>2026-03-15 10:30:00</code></td>
+</tr><tr id="f-fs.accessed">
+<td><code class="k">fs.accessed</code><div class="lbl">Accessed Time</div></td>
+<td><span class="kind">datetime</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">all</td>
+<td>Last access (read) timestamp of the file.</td>
+<td><code>2026-03-15 10:30:00</code></td>
+</tr><tr id="f-fs.created">
+<td><code class="k">fs.created</code><div class="lbl">Created Time</div></td>
+<td><span class="kind">datetime</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">all</td>
+<td>File creation timestamp. Writable on Windows; read-only elsewhere.</td>
+<td><code>2026-03-15 10:30:00</code></td>
+</tr></tbody></table></section>
+</section>
+
+<section class="block" id="values">
+  <h2>Value kinds</h2>
+  <div class="cards2">
+    <div class="card"><h3>text / text_list</h3>
+      <p>Free-form strings. Lists are joined with <code>, </code>.</p></div>
+    <div class="card"><h3>datetime</h3>
+      <p>Accepts <code>YYYY-MM-DD HH:MM:SS</code>, ISO-8601,
+      <code>YYYY:MM:DD HH:MM:SS</code> (EXIF) or <code>D:YYYYMMDDHHmmSS</code> (PDF).
+      Stored/displayed as <code>YYYY-MM-DD HH:MM:SS</code> local time.</p></div>
+    <div class="card"><h3>integer / decimal / rational</h3>
+      <p>Rationals accept <code>1/125</code> or decimals like <code>5.6</code>.</p></div>
+    <div class="card"><h3>gps_coord / gps_altitude</h3>
+      <p>Decimal degrees (<code>41.0082</code>, negative = south/west) and meters
+      above sea level (negative = below). Ref tags are written automatically.</p></div>
+    <div class="card"><h3>boolean / raw</h3>
+      <p><code>true</code>/<code>false</code>; raw fields are opaque blobs, never editable.</p></div>
+  </div>
+</section>
+
+<section class="block" id="editing">
+  <h2>Editing model</h2>
+  <p class="blurb">In-place editing is always preferred. When the original file
+  can't be written, a sibling copy is produced instead of failing — pass
+  <code>--no-copy</code> to disable the fallback, or <code>--output</code> to
+  write a copy explicitly.</p>
+  <div class="flow">
+    <div class="step">metaedit set file …</div><div class="arr">→</div>
+    <div class="step">snapshot for history</div><div class="arr">→</div>
+    <div class="step">write in place</div><div class="arr">→</div>
+    <div class="step alt">failed? write name.copy1.ext</div>
+  </div>
+  <div class="cards2">
+    <div class="card"><h3>History</h3>
+      <p>Before every mutation the file is snapshotted into
+      <code>%LOCALAPPDATA%/metaedit/history/</code> and an entry is appended to a
+      JSONL log. <code>undo</code> and <code>restore FILE ID</code> roll back —
+      and are themselves recorded, so undoing an undo works.</p></div>
+    <div class="card"><h3>Safety</h3>
+      <ul>
+        <li>Atomic writes: temp file + rename, never a half-written file.</li>
+        <li>TIFF strips, tiles and thumbnails survive rewrites.</li>
+        <li>Per-field outcomes — one bad edit never sinks the rest.</li>
+      </ul></div>
+  </div>
+</section>
+
+<section class="block" id="ai">
+  <h2>For AI agents &amp; scripts</h2>
+  <div class="cards2">
+    <div class="card"><h3>Discovery flow</h3>
+      <pre><button class="copy">copy</button>metaedit schema --kind jpeg --json
+metaedit inspect file --json
+metaedit set file --set k=v --dry-run --json</pre>
+      <p>Check <code>writable</code> and <code>value_kind</code> before setting.</p></div>
+    <div class="card"><h3>Errors</h3>
+      <pre><button class="copy">copy</button>{"error": {
+  "code": "UNKNOWN_FIELD",
+  "message": "unknown field \"exif.mak\"",
+  "hint": "did you mean \"exif.make\"?"
+}}</pre>
+      <p>Errors always go to stderr; <code>hint</code> tells you what to do next.</p></div>
+  </div>
+  <table class="exit"><tbody>
+    <tr><td>0</td><td>success</td></tr>
+    <tr><td>1</td><td>hard error — see error.code</td></tr>
+    <tr><td>4</td><td>partial failure — inspect <code>outcomes[]</code></td></tr>
+  </tbody></table>
+  <h3 style="margin:26px 0 10px">Error codes</h3>
+  <table><tbody><tr><td><code class="k">FILE_NOT_FOUND</code></td><td>The path does not exist.</td></tr><tr><td><code class="k">FILE_NOT_READABLE</code></td><td>The file could not be read.</td></tr><tr><td><code class="k">FILE_NOT_WRITABLE</code></td><td>Writing failed; permission denied or locked file.</td></tr><tr><td><code class="k">UNSUPPORTED_FILE_TYPE</code></td><td>No provider knows how to edit this container.</td></tr><tr><td><code class="k">CORRUPT_FILE</code></td><td>Signature matched but the structure is invalid/truncated.</td></tr><tr><td><code class="k">UNKNOWN_FIELD</code></td><td>The field key is not in the schema — check `metaedit schema`.</td></tr><tr><td><code class="k">FIELD_NOT_WRITABLE</code></td><td>The field is read-only or does not apply to this file type.</td></tr><tr><td><code class="k">INVALID_VALUE</code></td><td>The value failed to parse for the field's value kind.</td></tr><tr><td><code class="k">WRITE_FAILED</code></td><td>Serialization or disk write failed.</td></tr><tr><td><code class="k">PROVIDER_FAILED</code></td><td>A format-specific writer failed.</td></tr><tr><td><code class="k">HISTORY_EMPTY</code></td><td>No restorable history entries exist for this file.</td></tr><tr><td><code class="k">HISTORY_CORRUPT</code></td><td>The history log contains an unreadable line.</td></tr><tr><td><code class="k">RESTORE_TARGET_MISSING</code></td><td>The referenced snapshot file is missing.</td></tr><tr><td><code class="k">INTERNAL</code></td><td>Something unexpected went wrong — please report it.</td></tr></tbody></table>
+</section>
+
+<section class="block">
+  <h2>Machine-readable registry</h2>
+  <p class="blurb">The exact field registry this build supports — also available
+  live via <code>metaedit schema --json</code>.</p>
+  <script type="application/json" id="field-registry">[
+  {
+    "description": "Free-text description of the image (ImageDescription tag).",
+    "example": "Sunset over the Bosphorus",
+    "key": "exif.image_description",
+    "kinds": [
+      "jpeg",
+      "png",
+      "webp",
+      "tiff"
+    ],
+    "label": "Image Description",
+    "namespace": "exif",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Manufacturer of the recording device (Make tag).",
+    "example": "Canon",
+    "key": "exif.make",
+    "kinds": [
+      "jpeg",
+      "png",
+      "webp",
+      "tiff"
+    ],
+    "label": "Camera Make",
+    "namespace": "exif",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Model name of the recording device (Model tag).",
+    "example": "EOS R5",
+    "key": "exif.model",
+    "kinds": [
+      "jpeg",
+      "png",
+      "webp",
+      "tiff"
+    ],
+    "label": "Camera Model",
+    "namespace": "exif",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Software that produced the file (Software tag).",
+    "example": "Adobe Lightroom 7.0",
+    "key": "exif.software",
+    "kinds": [
+      "jpeg",
+      "png",
+      "webp",
+      "tiff"
+    ],
+    "label": "Software",
+    "namespace": "exif",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Creator of the image (Artist tag).",
+    "example": "Jane Doe",
+    "key": "exif.artist",
+    "kinds": [
+      "jpeg",
+      "png",
+      "webp",
+      "tiff"
+    ],
+    "label": "Artist",
+    "namespace": "exif",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Copyright notice (Copyright tag).",
+    "example": "© 2026 Jane Doe",
+    "key": "exif.copyright",
+    "kinds": [
+      "jpeg",
+      "png",
+      "webp",
+      "tiff"
+    ],
+    "label": "Copyright",
+    "namespace": "exif",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Arbitrary user comment stored in the Exif IFD (UserComment tag).",
+    "example": "Shot during golden hour",
+    "key": "exif.user_comment",
+    "kinds": [
+      "jpeg",
+      "png",
+      "webp",
+      "tiff"
+    ],
+    "label": "User Comment",
+    "namespace": "exif",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "File change date and time (DateTime tag). Accepts ISO-8601.",
+    "example": "2026-03-15 10:30:00",
+    "key": "exif.datetime",
+    "kinds": [
+      "jpeg",
+      "png",
+      "webp",
+      "tiff"
+    ],
+    "label": "Date/Time",
+    "namespace": "exif",
+    "value_kind": "date_time",
+    "writable": true
+  },
+  {
+    "description": "When the image was captured (DateTimeOriginal tag). Accepts ISO-8601.",
+    "example": "2026-03-15 10:30:00",
+    "key": "exif.datetime_original",
+    "kinds": [
+      "jpeg",
+      "png",
+      "webp",
+      "tiff"
+    ],
+    "label": "Date/Time Original",
+    "namespace": "exif",
+    "value_kind": "date_time",
+    "writable": true
+  },
+  {
+    "description": "When the image was digitized (DateTimeDigitized tag). Accepts ISO-8601.",
+    "example": "2026-03-15 10:30:00",
+    "key": "exif.datetime_digitized",
+    "kinds": [
+      "jpeg",
+      "png",
+      "webp",
+      "tiff"
+    ],
+    "label": "Date/Time Digitized",
+    "namespace": "exif",
+    "value_kind": "date_time",
+    "writable": true
+  },
+  {
+    "description": "Display orientation, 1-8 (Orientation tag). 1 = normal.",
+    "example": "1",
+    "key": "exif.orientation",
+    "kinds": [
+      "jpeg",
+      "png",
+      "webp",
+      "tiff"
+    ],
+    "label": "Orientation",
+    "namespace": "exif",
+    "value_kind": "integer",
+    "writable": true
+  },
+  {
+    "description": "Horizontal resolution in resolution units (XResolution tag).",
+    "example": "300",
+    "key": "exif.x_resolution",
+    "kinds": [
+      "jpeg",
+      "png",
+      "webp",
+      "tiff"
+    ],
+    "label": "X Resolution",
+    "namespace": "exif",
+    "value_kind": "rational",
+    "writable": true
+  },
+  {
+    "description": "Vertical resolution in resolution units (YResolution tag).",
+    "example": "300",
+    "key": "exif.y_resolution",
+    "kinds": [
+      "jpeg",
+      "png",
+      "webp",
+      "tiff"
+    ],
+    "label": "Y Resolution",
+    "namespace": "exif",
+    "value_kind": "rational",
+    "writable": true
+  },
+  {
+    "description": "Unit for X/Y resolution (ResolutionUnit tag). 2 = inch, 3 = cm.",
+    "example": "2",
+    "key": "exif.resolution_unit",
+    "kinds": [
+      "jpeg",
+      "png",
+      "webp",
+      "tiff"
+    ],
+    "label": "Resolution Unit",
+    "namespace": "exif",
+    "value_kind": "integer",
+    "writable": true
+  },
+  {
+    "description": "Shutter speed in seconds (ExposureTime tag), e.g. \"1/125\".",
+    "example": "1/125",
+    "key": "exif.exposure_time",
+    "kinds": [
+      "jpeg",
+      "png",
+      "webp",
+      "tiff"
+    ],
+    "label": "Exposure Time",
+    "namespace": "exif",
+    "value_kind": "rational",
+    "writable": true
+  },
+  {
+    "description": "Lens aperture (FNumber tag), e.g. \"5.6\" or \"56/10\".",
+    "example": "5.6",
+    "key": "exif.f_number",
+    "kinds": [
+      "jpeg",
+      "png",
+      "webp",
+      "tiff"
+    ],
+    "label": "F Number",
+    "namespace": "exif",
+    "value_kind": "rational",
+    "writable": true
+  },
+  {
+    "description": "Sensitivity (PhotographicSensitivity/ISO tag).",
+    "example": "400",
+    "key": "exif.iso",
+    "kinds": [
+      "jpeg",
+      "png",
+      "webp",
+      "tiff"
+    ],
+    "label": "ISO",
+    "namespace": "exif",
+    "value_kind": "integer",
+    "writable": true
+  },
+  {
+    "description": "Focal length in mm (FocalLength tag).",
+    "example": "35",
+    "key": "exif.focal_length",
+    "kinds": [
+      "jpeg",
+      "png",
+      "webp",
+      "tiff"
+    ],
+    "label": "Focal Length",
+    "namespace": "exif",
+    "value_kind": "rational",
+    "writable": true
+  },
+  {
+    "description": "Lens model name (LensModel tag).",
+    "example": "RF 24-105mm F4 L IS USM",
+    "key": "exif.lens_model",
+    "kinds": [
+      "jpeg",
+      "png",
+      "webp",
+      "tiff"
+    ],
+    "label": "Lens Model",
+    "namespace": "exif",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Latitude in decimal degrees; negative for south. Writes GPSLatitude + GPSLatitudeRef.",
+    "example": "41.0082",
+    "key": "exif.gps_latitude",
+    "kinds": [
+      "jpeg",
+      "png",
+      "webp",
+      "tiff"
+    ],
+    "label": "GPS Latitude",
+    "namespace": "exif",
+    "value_kind": "gps_coord",
+    "writable": true
+  },
+  {
+    "description": "Longitude in decimal degrees; negative for west. Writes GPSLongitude + GPSLongitudeRef.",
+    "example": "28.9784",
+    "key": "exif.gps_longitude",
+    "kinds": [
+      "jpeg",
+      "png",
+      "webp",
+      "tiff"
+    ],
+    "label": "GPS Longitude",
+    "namespace": "exif",
+    "value_kind": "gps_coord",
+    "writable": true
+  },
+  {
+    "description": "Altitude in meters; negative for below sea level. Writes GPSAltitude + GPSAltitudeRef.",
+    "example": "100",
+    "key": "exif.gps_altitude",
+    "kinds": [
+      "jpeg",
+      "png",
+      "webp",
+      "tiff"
+    ],
+    "label": "GPS Altitude",
+    "namespace": "exif",
+    "value_kind": "gps_altitude",
+    "writable": true
+  },
+  {
+    "description": "Document title (Info dictionary /Title).",
+    "example": "Quarterly Report",
+    "key": "pdf.title",
+    "kinds": [
+      "pdf"
+    ],
+    "label": "Title",
+    "namespace": "pdf",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Document author (Info dictionary /Author).",
+    "example": "Jane Doe",
+    "key": "pdf.author",
+    "kinds": [
+      "pdf"
+    ],
+    "label": "Author",
+    "namespace": "pdf",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Document subject (Info dictionary /Subject).",
+    "example": "Q1 financial summary",
+    "key": "pdf.subject",
+    "kinds": [
+      "pdf"
+    ],
+    "label": "Subject",
+    "namespace": "pdf",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Comma-separated keywords (Info dictionary /Keywords).",
+    "example": "finance, quarterly, 2026",
+    "key": "pdf.keywords",
+    "kinds": [
+      "pdf"
+    ],
+    "label": "Keywords",
+    "namespace": "pdf",
+    "value_kind": "text_list",
+    "writable": true
+  },
+  {
+    "description": "Application that created the original document (/Creator).",
+    "example": "Microsoft Word",
+    "key": "pdf.creator",
+    "kinds": [
+      "pdf"
+    ],
+    "label": "Creator",
+    "namespace": "pdf",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Application that produced the PDF (/Producer).",
+    "example": "metaedit 0.1",
+    "key": "pdf.producer",
+    "kinds": [
+      "pdf"
+    ],
+    "label": "Producer",
+    "namespace": "pdf",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "PDF creation date (/CreationDate). Accepts ISO-8601 or PDF date format.",
+    "example": "2026-03-15 10:30:00",
+    "key": "pdf.creation_date",
+    "kinds": [
+      "pdf"
+    ],
+    "label": "Creation Date",
+    "namespace": "pdf",
+    "value_kind": "date_time",
+    "writable": true
+  },
+  {
+    "description": "PDF modification date (/ModDate). Accepts ISO-8601 or PDF date format.",
+    "example": "2026-03-15 10:30:00",
+    "key": "pdf.mod_date",
+    "kinds": [
+      "pdf"
+    ],
+    "label": "Modification Date",
+    "namespace": "pdf",
+    "value_kind": "date_time",
+    "writable": true
+  },
+  {
+    "description": "Trapping status (/Trapped): True, False, or Unknown.",
+    "example": "False",
+    "key": "pdf.trapped",
+    "kinds": [
+      "pdf"
+    ],
+    "label": "Trapped",
+    "namespace": "pdf",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "PNG text chunk \"Title\".",
+    "example": "Sunset",
+    "key": "png.title",
+    "kinds": [
+      "png"
+    ],
+    "label": "Title",
+    "namespace": "png",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "PNG text chunk \"Author\".",
+    "example": "Jane Doe",
+    "key": "png.author",
+    "kinds": [
+      "png"
+    ],
+    "label": "Author",
+    "namespace": "png",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "PNG text chunk \"Description\".",
+    "example": "Rendered frame 42",
+    "key": "png.description",
+    "kinds": [
+      "png"
+    ],
+    "label": "Description",
+    "namespace": "png",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "PNG text chunk \"Copyright\".",
+    "example": "© 2026 Jane Doe",
+    "key": "png.copyright",
+    "kinds": [
+      "png"
+    ],
+    "label": "Copyright",
+    "namespace": "png",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "PNG text chunk \"Creation Time\" (stored as text).",
+    "example": "2026-03-15 10:30:00",
+    "key": "png.creation_time",
+    "kinds": [
+      "png"
+    ],
+    "label": "Creation Time",
+    "namespace": "png",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "PNG text chunk \"Software\".",
+    "example": "Blender 4.2",
+    "key": "png.software",
+    "kinds": [
+      "png"
+    ],
+    "label": "Software",
+    "namespace": "png",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "PNG text chunk \"Disclaimer\".",
+    "example": "For internal use only",
+    "key": "png.disclaimer",
+    "kinds": [
+      "png"
+    ],
+    "label": "Disclaimer",
+    "namespace": "png",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "PNG text chunk \"Warning\".",
+    "example": "Draft render",
+    "key": "png.warning",
+    "kinds": [
+      "png"
+    ],
+    "label": "Warning",
+    "namespace": "png",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "PNG text chunk \"Source\".",
+    "example": "Render farm node 3",
+    "key": "png.source",
+    "kinds": [
+      "png"
+    ],
+    "label": "Source",
+    "namespace": "png",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "PNG text chunk \"Comment\".",
+    "example": "Post-processed",
+    "key": "png.comment",
+    "kinds": [
+      "png"
+    ],
+    "label": "Comment",
+    "namespace": "png",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Last content-modification timestamp of the file.",
+    "example": "2026-03-15 10:30:00",
+    "key": "fs.modified",
+    "kinds": [],
+    "label": "Modified Time",
+    "namespace": "fs",
+    "value_kind": "date_time",
+    "writable": true
+  },
+  {
+    "description": "Last access (read) timestamp of the file.",
+    "example": "2026-03-15 10:30:00",
+    "key": "fs.accessed",
+    "kinds": [],
+    "label": "Accessed Time",
+    "namespace": "fs",
+    "value_kind": "date_time",
+    "writable": true
+  },
+  {
+    "description": "File creation timestamp. Writable on Windows; read-only elsewhere.",
+    "example": "2026-03-15 10:30:00",
+    "key": "fs.created",
+    "kinds": [],
+    "label": "Created Time",
+    "namespace": "fs",
+    "value_kind": "date_time",
+    "writable": true
+  },
+  {
+    "description": "Base name of the file, including extension — setting it renames the file.",
+    "example": "photo.jpg",
+    "key": "file.name",
+    "kinds": [],
+    "label": "File Name",
+    "namespace": "file",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Parent directory of the file — setting it moves the file there.",
+    "example": "C:/Pictures",
+    "key": "file.directory",
+    "kinds": [],
+    "label": "Directory",
+    "namespace": "file",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Human-readable file size — on images re-encodes to reach the target (quality bisect, then downscale; growing pads after the end marker). Other files get raw truncate/zero-extend. Accepts '1.2 MB' style values.",
+    "example": "1.2 MB",
+    "key": "file.size",
+    "kinds": [],
+    "label": "File Size",
+    "namespace": "file",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Exact file size in bytes — on images re-encodes to reach the target; other files get raw truncate/zero-extend (may corrupt structured formats).",
+    "example": "1258291",
+    "key": "file.size_bytes",
+    "kinds": [],
+    "label": "File Size (bytes)",
+    "namespace": "file",
+    "value_kind": "integer",
+    "writable": true
+  },
+  {
+    "description": "Detected container type — on images, setting it transcodes to that format (jpeg, png, webp, tiff, gif) and renames the extension.",
+    "example": "JPEG",
+    "key": "file.type",
+    "kinds": [],
+    "label": "File Type",
+    "namespace": "file",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "File extension (lowercase) — setting it renames the file's extension.",
+    "example": "jpg",
+    "key": "file.extension",
+    "kinds": [],
+    "label": "File Extension",
+    "namespace": "file",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "MIME type — on images, setting it transcodes to that format (image/jpeg, image/png, image/webp, image/tiff, image/gif) and renames the extension.",
+    "example": "image/jpeg",
+    "key": "file.mime_type",
+    "kinds": [],
+    "label": "MIME Type",
+    "namespace": "file",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Access flags — set via 'Read & Write, hidden, archive' lists, '+hidden -archive' toggles (Windows) or octal modes like 644 (Unix).",
+    "example": "Read & Write, archive",
+    "key": "file.permissions",
+    "kinds": [],
+    "label": "Permissions",
+    "namespace": "file",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Whether the read-only attribute is set — setting it toggles the flag. Note: this says nothing about ACLs.",
+    "example": "false",
+    "key": "file.readonly",
+    "kinds": [],
+    "label": "Read-Only",
+    "namespace": "file",
+    "value_kind": "boolean",
+    "writable": true
+  },
+  {
+    "description": "Pixel width — setting resizes and re-encodes the image (aspect kept when height unset; lossy for JPEG/WebP, drops embedded metadata).",
+    "example": "4000",
+    "key": "image.width",
+    "kinds": [
+      "jpeg",
+      "png",
+      "webp",
+      "tiff",
+      "gif"
+    ],
+    "label": "Image Width",
+    "namespace": "image",
+    "value_kind": "integer",
+    "writable": true
+  },
+  {
+    "description": "Pixel height — setting resizes and re-encodes the image (aspect kept when width unset; lossy for JPEG/WebP, drops embedded metadata).",
+    "example": "3000",
+    "key": "image.height",
+    "kinds": [
+      "jpeg",
+      "png",
+      "webp",
+      "tiff",
+      "gif"
+    ],
+    "label": "Image Height",
+    "namespace": "image",
+    "value_kind": "integer",
+    "writable": true
+  },
+  {
+    "description": "width × height in megapixels — setting resizes to that pixel count, keeping the aspect ratio.",
+    "example": "12.0",
+    "key": "image.megapixels",
+    "kinds": [
+      "jpeg",
+      "png",
+      "webp",
+      "tiff",
+      "gif"
+    ],
+    "label": "Megapixels",
+    "namespace": "image",
+    "value_kind": "decimal",
+    "writable": true
+  },
+  {
+    "description": "Bits per channel — set to 8 or 16 (16-bit needs PNG/TIFF; JPEG/GIF/WebP stay 8).",
+    "example": "8",
+    "key": "image.bit_depth",
+    "kinds": [
+      "jpeg",
+      "png",
+      "webp",
+      "tiff",
+      "gif"
+    ],
+    "label": "Bit Depth",
+    "namespace": "image",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Color model — set to grayscale, grayscale + alpha, rgb, rgba or indexed (re-encodes; alpha drops on JPEG).",
+    "example": "RGBA",
+    "key": "image.color_type",
+    "kinds": [
+      "jpeg",
+      "png",
+      "webp",
+      "tiff",
+      "gif"
+    ],
+    "label": "Color Type",
+    "namespace": "image",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Interlacing — 'progressive/interlaced' or 'baseline/non-interlaced' (JPEG: progressive scans; GIF: interlaced flag; PNG Adam7 not encodable).",
+    "example": "Non-Interlaced",
+    "key": "image.interlace",
+    "kinds": [
+      "jpeg",
+      "png",
+      "webp",
+      "tiff",
+      "gif"
+    ],
+    "label": "Interlace",
+    "namespace": "image",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Compression — PNG: fast/default/best/uncompressed (or 0-9); JPEG: quality 1-100.",
+    "example": "Deflate",
+    "key": "image.compression",
+    "kinds": [
+      "jpeg",
+      "png",
+      "webp",
+      "tiff",
+      "gif"
+    ],
+    "label": "Compression",
+    "namespace": "image",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Number of pages in the document.",
+    "example": "12",
+    "key": "pdf.page_count",
+    "kinds": [
+      "pdf"
+    ],
+    "label": "Page Count",
+    "namespace": "pdf",
+    "value_kind": "integer",
+    "writable": false
+  },
+  {
+    "description": "PDF specification version declared in the file header (%PDF-x.y).",
+    "example": "1.7",
+    "key": "pdf.version",
+    "kinds": [
+      "pdf"
+    ],
+    "label": "PDF Version",
+    "namespace": "pdf",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Whether the document is password-protected/encrypted.",
+    "example": "false",
+    "key": "pdf.encrypted",
+    "kinds": [
+      "pdf"
+    ],
+    "label": "Encrypted",
+    "namespace": "pdf",
+    "value_kind": "boolean",
+    "writable": false
+  },
+  {
+    "description": "Raw XMP metadata packet — set to inject/replace it, remove to strip it. JPEG: APP1 segment, WebP: XMP chunk, PNG: XML:com.adobe.xmp iTXt, PDF: catalog Metadata stream.",
+    "example": "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF/></x:xmpmeta>",
+    "key": "xmp.packet",
+    "kinds": [
+      "jpeg",
+      "png",
+      "webp",
+      "pdf"
+    ],
+    "label": "XMP Packet",
+    "namespace": "xmp",
+    "value_kind": "raw",
+    "writable": true
+  },
+  {
+    "description": "Track title (ID3 TIT2 / Vorbis TITLE / MP4 ©nam).",
+    "example": "Bohemian Rhapsody",
+    "key": "audio.title",
+    "kinds": [
+      "mp3",
+      "flac",
+      "ogg",
+      "m4a",
+      "wav"
+    ],
+    "label": "Title",
+    "namespace": "audio",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Track artist(s), comma separated.",
+    "example": "Queen",
+    "key": "audio.artist",
+    "kinds": [
+      "mp3",
+      "flac",
+      "ogg",
+      "m4a",
+      "wav"
+    ],
+    "label": "Artist",
+    "namespace": "audio",
+    "value_kind": "text_list",
+    "writable": true
+  },
+  {
+    "description": "Album name.",
+    "example": "A Night at the Opera",
+    "key": "audio.album",
+    "kinds": [
+      "mp3",
+      "flac",
+      "ogg",
+      "m4a",
+      "wav"
+    ],
+    "label": "Album",
+    "namespace": "audio",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Artist credited for the whole album.",
+    "example": "Queen",
+    "key": "audio.album_artist",
+    "kinds": [
+      "mp3",
+      "flac",
+      "ogg",
+      "m4a",
+      "wav"
+    ],
+    "label": "Album Artist",
+    "namespace": "audio",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Genre(s), comma separated.",
+    "example": "Rock",
+    "key": "audio.genre",
+    "kinds": [
+      "mp3",
+      "flac",
+      "ogg",
+      "m4a",
+      "wav"
+    ],
+    "label": "Genre",
+    "namespace": "audio",
+    "value_kind": "text_list",
+    "writable": true
+  },
+  {
+    "description": "Release year / recording date.",
+    "example": "1975",
+    "key": "audio.year",
+    "kinds": [
+      "mp3",
+      "flac",
+      "ogg",
+      "m4a",
+      "wav"
+    ],
+    "label": "Year",
+    "namespace": "audio",
+    "value_kind": "integer",
+    "writable": true
+  },
+  {
+    "description": "Track number within the album.",
+    "example": "11",
+    "key": "audio.track",
+    "kinds": [
+      "mp3",
+      "flac",
+      "ogg",
+      "m4a",
+      "wav"
+    ],
+    "label": "Track Number",
+    "namespace": "audio",
+    "value_kind": "integer",
+    "writable": true
+  },
+  {
+    "description": "Total number of tracks on the album.",
+    "example": "12",
+    "key": "audio.track_total",
+    "kinds": [
+      "mp3",
+      "flac",
+      "ogg",
+      "m4a",
+      "wav"
+    ],
+    "label": "Track Total",
+    "namespace": "audio",
+    "value_kind": "integer",
+    "writable": true
+  },
+  {
+    "description": "Disc number for multi-disc releases.",
+    "example": "1",
+    "key": "audio.disc",
+    "kinds": [
+      "mp3",
+      "flac",
+      "ogg",
+      "m4a",
+      "wav"
+    ],
+    "label": "Disc Number",
+    "namespace": "audio",
+    "value_kind": "integer",
+    "writable": true
+  },
+  {
+    "description": "Total number of discs.",
+    "example": "2",
+    "key": "audio.disc_total",
+    "kinds": [
+      "mp3",
+      "flac",
+      "ogg",
+      "m4a",
+      "wav"
+    ],
+    "label": "Disc Total",
+    "namespace": "audio",
+    "value_kind": "integer",
+    "writable": true
+  },
+  {
+    "description": "Composer credit.",
+    "example": "Freddie Mercury",
+    "key": "audio.composer",
+    "kinds": [
+      "mp3",
+      "flac",
+      "ogg",
+      "m4a",
+      "wav"
+    ],
+    "label": "Composer",
+    "namespace": "audio",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Free-text comment.",
+    "example": "ripped from CD",
+    "key": "audio.comment",
+    "kinds": [
+      "mp3",
+      "flac",
+      "ogg",
+      "m4a",
+      "wav"
+    ],
+    "label": "Comment",
+    "namespace": "audio",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Copyright notice.",
+    "example": "© 1975 EMI",
+    "key": "audio.copyright",
+    "kinds": [
+      "mp3",
+      "flac",
+      "ogg",
+      "m4a",
+      "wav"
+    ],
+    "label": "Copyright",
+    "namespace": "audio",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Software/hardware that encoded the file.",
+    "example": "metaedit",
+    "key": "audio.encoder",
+    "kinds": [
+      "mp3",
+      "flac",
+      "ogg",
+      "m4a",
+      "wav"
+    ],
+    "label": "Encoder",
+    "namespace": "audio",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Unsynchronized lyrics text.",
+    "example": null,
+    "key": "audio.lyrics",
+    "kinds": [
+      "mp3",
+      "flac",
+      "ogg",
+      "m4a",
+      "wav"
+    ],
+    "label": "Lyrics",
+    "namespace": "audio",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Playback length, human readable.",
+    "example": "5:55",
+    "key": "audio.duration",
+    "kinds": [
+      "mp3",
+      "flac",
+      "ogg",
+      "m4a",
+      "wav"
+    ],
+    "label": "Duration",
+    "namespace": "audio",
+    "value_kind": "text",
+    "writable": false
+  },
+  {
+    "description": "Playback length in seconds.",
+    "example": "355.1",
+    "key": "audio.duration_seconds",
+    "kinds": [
+      "mp3",
+      "flac",
+      "ogg",
+      "m4a",
+      "wav"
+    ],
+    "label": "Duration (seconds)",
+    "namespace": "audio",
+    "value_kind": "decimal",
+    "writable": false
+  },
+  {
+    "description": "Overall bitrate in kbit/s.",
+    "example": "320",
+    "key": "audio.bitrate_kbps",
+    "kinds": [
+      "mp3",
+      "flac",
+      "ogg",
+      "m4a",
+      "wav"
+    ],
+    "label": "Bitrate",
+    "namespace": "audio",
+    "value_kind": "integer",
+    "writable": false
+  },
+  {
+    "description": "Sample rate in Hz.",
+    "example": "44100",
+    "key": "audio.sample_rate_hz",
+    "kinds": [
+      "mp3",
+      "flac",
+      "ogg",
+      "m4a",
+      "wav"
+    ],
+    "label": "Sample Rate",
+    "namespace": "audio",
+    "value_kind": "integer",
+    "writable": false
+  },
+  {
+    "description": "Number of audio channels.",
+    "example": "2",
+    "key": "audio.channels",
+    "kinds": [
+      "mp3",
+      "flac",
+      "ogg",
+      "m4a",
+      "wav"
+    ],
+    "label": "Channels",
+    "namespace": "audio",
+    "value_kind": "integer",
+    "writable": false
+  },
+  {
+    "description": "Audio codec (mp3, flac, vorbis, aac, pcm…).",
+    "example": "flac",
+    "key": "audio.codec",
+    "kinds": [
+      "mp3",
+      "flac",
+      "ogg",
+      "m4a",
+      "wav"
+    ],
+    "label": "Codec",
+    "namespace": "audio",
+    "value_kind": "text",
+    "writable": false
+  },
+  {
+    "description": "Metadata container used (ID3v2.4, VorbisComment, ilst…).",
+    "example": "ID3v2.4",
+    "key": "audio.tag_type",
+    "kinds": [
+      "mp3",
+      "flac",
+      "ogg",
+      "m4a",
+      "wav"
+    ],
+    "label": "Tag Type",
+    "namespace": "audio",
+    "value_kind": "text",
+    "writable": false
+  },
+  {
+    "description": "Number of embedded pictures (album art).",
+    "example": "1",
+    "key": "audio.pictures",
+    "kinds": [
+      "mp3",
+      "flac",
+      "ogg",
+      "m4a",
+      "wav"
+    ],
+    "label": "Embedded Pictures",
+    "namespace": "audio",
+    "value_kind": "integer",
+    "writable": false
+  },
+  {
+    "description": "Video title.",
+    "example": "Trip to Istanbul",
+    "key": "video.title",
+    "kinds": [
+      "mp4",
+      "mkv",
+      "avi"
+    ],
+    "label": "Title",
+    "namespace": "video",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Artist / creator.",
+    "example": "Jane",
+    "key": "video.artist",
+    "kinds": [
+      "mp4",
+      "mkv",
+      "avi"
+    ],
+    "label": "Artist",
+    "namespace": "video",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Album the video belongs to.",
+    "example": null,
+    "key": "video.album",
+    "kinds": [
+      "mp4",
+      "mkv",
+      "avi"
+    ],
+    "label": "Album",
+    "namespace": "video",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Genre.",
+    "example": "Documentary",
+    "key": "video.genre",
+    "kinds": [
+      "mp4",
+      "mkv",
+      "avi"
+    ],
+    "label": "Genre",
+    "namespace": "video",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Release year.",
+    "example": "2024",
+    "key": "video.year",
+    "kinds": [
+      "mp4",
+      "mkv",
+      "avi"
+    ],
+    "label": "Year",
+    "namespace": "video",
+    "value_kind": "integer",
+    "writable": true
+  },
+  {
+    "description": "Free-text comment.",
+    "example": null,
+    "key": "video.comment",
+    "kinds": [
+      "mp4",
+      "mkv",
+      "avi"
+    ],
+    "label": "Comment",
+    "namespace": "video",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Long-form description / synopsis.",
+    "example": null,
+    "key": "video.description",
+    "kinds": [
+      "mp4",
+      "mkv",
+      "avi"
+    ],
+    "label": "Description",
+    "namespace": "video",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Copyright notice.",
+    "example": null,
+    "key": "video.copyright",
+    "kinds": [
+      "mp4",
+      "mkv",
+      "avi"
+    ],
+    "label": "Copyright",
+    "namespace": "video",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Encoding software.",
+    "example": "HandBrake 1.7",
+    "key": "video.encoder",
+    "kinds": [
+      "mp4",
+      "mkv",
+      "avi"
+    ],
+    "label": "Encoder",
+    "namespace": "video",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Playback length in seconds.",
+    "example": "5420.4",
+    "key": "video.duration_seconds",
+    "kinds": [
+      "mp4",
+      "mkv",
+      "avi"
+    ],
+    "label": "Duration (seconds)",
+    "namespace": "video",
+    "value_kind": "decimal",
+    "writable": false
+  },
+  {
+    "description": "Playback length, human readable.",
+    "example": "1:30:20",
+    "key": "video.duration",
+    "kinds": [
+      "mp4",
+      "mkv",
+      "avi"
+    ],
+    "label": "Duration",
+    "namespace": "video",
+    "value_kind": "text",
+    "writable": false
+  },
+  {
+    "description": "Video frame width in pixels.",
+    "example": "1920",
+    "key": "video.width",
+    "kinds": [
+      "mp4",
+      "mkv",
+      "avi"
+    ],
+    "label": "Width",
+    "namespace": "video",
+    "value_kind": "integer",
+    "writable": false
+  },
+  {
+    "description": "Video frame height in pixels.",
+    "example": "1080",
+    "key": "video.height",
+    "kinds": [
+      "mp4",
+      "mkv",
+      "avi"
+    ],
+    "label": "Height",
+    "namespace": "video",
+    "value_kind": "integer",
+    "writable": false
+  },
+  {
+    "description": "Average frames per second.",
+    "example": "23.976",
+    "key": "video.fps",
+    "kinds": [
+      "mp4",
+      "mkv",
+      "avi"
+    ],
+    "label": "Frame Rate",
+    "namespace": "video",
+    "value_kind": "decimal",
+    "writable": false
+  },
+  {
+    "description": "Primary video codec (h264, hevc, vp9…).",
+    "example": "h264",
+    "key": "video.codec",
+    "kinds": [
+      "mp4",
+      "mkv",
+      "avi"
+    ],
+    "label": "Codec",
+    "namespace": "video",
+    "value_kind": "text",
+    "writable": false
+  },
+  {
+    "description": "Metadata container used (ilst, EBML Tags, AVI INFO…).",
+    "example": "MP4 ilst",
+    "key": "video.tag_type",
+    "kinds": [
+      "mp4",
+      "mkv",
+      "avi"
+    ],
+    "label": "Tag Type",
+    "namespace": "video",
+    "value_kind": "text",
+    "writable": false
+  },
+  {
+    "description": "Document title (dc:title / core.xml).",
+    "example": "Quarterly Report",
+    "key": "office.title",
+    "kinds": [
+      "office"
+    ],
+    "label": "Title",
+    "namespace": "office",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Document subject.",
+    "example": null,
+    "key": "office.subject",
+    "kinds": [
+      "office"
+    ],
+    "label": "Subject",
+    "namespace": "office",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Author of the document.",
+    "example": "Jane Doe",
+    "key": "office.creator",
+    "kinds": [
+      "office"
+    ],
+    "label": "Creator",
+    "namespace": "office",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Keywords, comma separated.",
+    "example": "budget, q3",
+    "key": "office.keywords",
+    "kinds": [
+      "office"
+    ],
+    "label": "Keywords",
+    "namespace": "office",
+    "value_kind": "text_list",
+    "writable": true
+  },
+  {
+    "description": "Document description / comments.",
+    "example": null,
+    "key": "office.description",
+    "kinds": [
+      "office"
+    ],
+    "label": "Description",
+    "namespace": "office",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Name of the last person to modify.",
+    "example": null,
+    "key": "office.last_modified_by",
+    "kinds": [
+      "office"
+    ],
+    "label": "Last Modified By",
+    "namespace": "office",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Document category.",
+    "example": null,
+    "key": "office.category",
+    "kinds": [
+      "office"
+    ],
+    "label": "Category",
+    "namespace": "office",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Revision number.",
+    "example": "3",
+    "key": "office.revision",
+    "kinds": [
+      "office"
+    ],
+    "label": "Revision",
+    "namespace": "office",
+    "value_kind": "integer",
+    "writable": true
+  },
+  {
+    "description": "Creation timestamp (dcterms:created).",
+    "example": "2024-01-15 09:30:00",
+    "key": "office.created",
+    "kinds": [
+      "office"
+    ],
+    "label": "Created",
+    "namespace": "office",
+    "value_kind": "date_time",
+    "writable": true
+  },
+  {
+    "description": "Last-modified timestamp (dcterms:modified).",
+    "example": "2024-01-20 14:00:00",
+    "key": "office.modified",
+    "kinds": [
+      "office"
+    ],
+    "label": "Modified",
+    "namespace": "office",
+    "value_kind": "date_time",
+    "writable": true
+  },
+  {
+    "description": "Document family (docx, xlsx, pptx, odt…).",
+    "example": "docx",
+    "key": "office.flavor",
+    "kinds": [
+      "office"
+    ],
+    "label": "Office Flavor",
+    "namespace": "office",
+    "value_kind": "text",
+    "writable": false
+  },
+  {
+    "description": "Application that created the file (app.xml / meta:generator).",
+    "example": "Microsoft Office Word",
+    "key": "office.application",
+    "kinds": [
+      "office"
+    ],
+    "label": "Application",
+    "namespace": "office",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Company name (app.xml, OOXML only).",
+    "example": null,
+    "key": "office.company",
+    "kinds": [
+      "office"
+    ],
+    "label": "Company",
+    "namespace": "office",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "dc:title in the OPF package document.",
+    "example": "The Odyssey",
+    "key": "epub.title",
+    "kinds": [
+      "epub"
+    ],
+    "label": "Title",
+    "namespace": "epub",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "dc:creator — primary author.",
+    "example": "Homer",
+    "key": "epub.creator",
+    "kinds": [
+      "epub"
+    ],
+    "label": "Creator",
+    "namespace": "epub",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "dc:language (RFC 5646 code).",
+    "example": "en",
+    "key": "epub.language",
+    "kinds": [
+      "epub"
+    ],
+    "label": "Language",
+    "namespace": "epub",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "dc:publisher.",
+    "example": null,
+    "key": "epub.publisher",
+    "kinds": [
+      "epub"
+    ],
+    "label": "Publisher",
+    "namespace": "epub",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "dc:description.",
+    "example": null,
+    "key": "epub.description",
+    "kinds": [
+      "epub"
+    ],
+    "label": "Description",
+    "namespace": "epub",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "dc:subject — topics, comma separated.",
+    "example": "epic, greek",
+    "key": "epub.subject",
+    "kinds": [
+      "epub"
+    ],
+    "label": "Subject",
+    "namespace": "epub",
+    "value_kind": "text_list",
+    "writable": true
+  },
+  {
+    "description": "dc:identifier (ISBN, UUID…).",
+    "example": "urn:uuid:…",
+    "key": "epub.identifier",
+    "kinds": [
+      "epub"
+    ],
+    "label": "Identifier",
+    "namespace": "epub",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "dc:rights — rights statement.",
+    "example": "Public domain",
+    "key": "epub.rights",
+    "kinds": [
+      "epub"
+    ],
+    "label": "Rights",
+    "namespace": "epub",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "dc:date — publication date.",
+    "example": "2020-05-01",
+    "key": "epub.date",
+    "kinds": [
+      "epub"
+    ],
+    "label": "Date",
+    "namespace": "epub",
+    "value_kind": "date_time",
+    "writable": true
+  },
+  {
+    "description": "Archive-level comment stored in the EOCD (ZIP) or archive header.",
+    "example": "backup from 2024",
+    "key": "archive.comment",
+    "kinds": [
+      "zip",
+      "rar",
+      "7z"
+    ],
+    "label": "Archive Comment",
+    "namespace": "archive",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Container format and version (ZIP, RAR4, RAR5, 7z).",
+    "example": "ZIP",
+    "key": "archive.format",
+    "kinds": [
+      "zip",
+      "rar",
+      "7z"
+    ],
+    "label": "Archive Format",
+    "namespace": "archive",
+    "value_kind": "text",
+    "writable": false
+  },
+  {
+    "description": "Number of stored entries.",
+    "example": "42",
+    "key": "archive.file_count",
+    "kinds": [
+      "zip",
+      "rar",
+      "7z"
+    ],
+    "label": "File Count",
+    "namespace": "archive",
+    "value_kind": "integer",
+    "writable": false
+  },
+  {
+    "description": "Total compressed size of all entries.",
+    "example": "1048576",
+    "key": "archive.compressed_size",
+    "kinds": [
+      "zip",
+      "rar",
+      "7z"
+    ],
+    "label": "Compressed Size",
+    "namespace": "archive",
+    "value_kind": "integer",
+    "writable": false
+  },
+  {
+    "description": "Total uncompressed size of all entries.",
+    "example": "2097152",
+    "key": "archive.uncompressed_size",
+    "kinds": [
+      "zip",
+      "rar",
+      "7z"
+    ],
+    "label": "Uncompressed Size",
+    "namespace": "archive",
+    "value_kind": "integer",
+    "writable": false
+  },
+  {
+    "description": "VERSIONINFO FileDescription.",
+    "example": "metaedit GUI",
+    "key": "pe.file_description",
+    "kinds": [
+      "exe"
+    ],
+    "label": "File Description",
+    "namespace": "pe",
+    "value_kind": "text",
+    "writable": false
+  },
+  {
+    "description": "VERSIONINFO ProductName.",
+    "example": "metaedit",
+    "key": "pe.product_name",
+    "kinds": [
+      "exe"
+    ],
+    "label": "Product Name",
+    "namespace": "pe",
+    "value_kind": "text",
+    "writable": false
+  },
+  {
+    "description": "VERSIONINFO CompanyName.",
+    "example": null,
+    "key": "pe.company_name",
+    "kinds": [
+      "exe"
+    ],
+    "label": "Company Name",
+    "namespace": "pe",
+    "value_kind": "text",
+    "writable": false
+  },
+  {
+    "description": "VERSIONINFO FileVersion string.",
+    "example": "0.1.0.0",
+    "key": "pe.file_version",
+    "kinds": [
+      "exe"
+    ],
+    "label": "File Version",
+    "namespace": "pe",
+    "value_kind": "text",
+    "writable": false
+  },
+  {
+    "description": "VERSIONINFO ProductVersion string.",
+    "example": null,
+    "key": "pe.product_version",
+    "kinds": [
+      "exe"
+    ],
+    "label": "Product Version",
+    "namespace": "pe",
+    "value_kind": "text",
+    "writable": false
+  },
+  {
+    "description": "VERSIONINFO OriginalFilename.",
+    "example": null,
+    "key": "pe.original_filename",
+    "kinds": [
+      "exe"
+    ],
+    "label": "Original Filename",
+    "namespace": "pe",
+    "value_kind": "text",
+    "writable": false
+  },
+  {
+    "description": "VERSIONINFO InternalName.",
+    "example": null,
+    "key": "pe.internal_name",
+    "kinds": [
+      "exe"
+    ],
+    "label": "Internal Name",
+    "namespace": "pe",
+    "value_kind": "text",
+    "writable": false
+  },
+  {
+    "description": "VERSIONINFO LegalCopyright.",
+    "example": "MIT License",
+    "key": "pe.legal_copyright",
+    "kinds": [
+      "exe"
+    ],
+    "label": "Legal Copyright",
+    "namespace": "pe",
+    "value_kind": "text",
+    "writable": false
+  },
+  {
+    "description": "Target CPU architecture (x86_64, ARM64…).",
+    "example": "x86_64",
+    "key": "pe.machine",
+    "kinds": [
+      "exe"
+    ],
+    "label": "Machine",
+    "namespace": "pe",
+    "value_kind": "text",
+    "writable": false
+  },
+  {
+    "description": "Required subsystem (console / GUI / EFI).",
+    "example": "Windows GUI",
+    "key": "pe.subsystem",
+    "kinds": [
+      "exe"
+    ],
+    "label": "Subsystem",
+    "namespace": "pe",
+    "value_kind": "text",
+    "writable": false
+  },
+  {
+    "description": "PE32 / PE32+ / ROM, plus EXE vs DLL.",
+    "example": "PE32+ executable",
+    "key": "pe.image_type",
+    "kinds": [
+      "exe"
+    ],
+    "label": "Image Type",
+    "namespace": "pe",
+    "value_kind": "text",
+    "writable": false
+  },
+  {
+    "description": "Typographic family name (name IDs 16 and 1 are written together).",
+    "example": "Segoe UI",
+    "key": "font.family",
+    "kinds": [
+      "font"
+    ],
+    "label": "Font Family",
+    "namespace": "font",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Style within the family (name IDs 17 and 2).",
+    "example": "Regular",
+    "key": "font.subfamily",
+    "kinds": [
+      "font"
+    ],
+    "label": "Subfamily",
+    "namespace": "font",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Full font name (name ID 4).",
+    "example": "Segoe UI Regular",
+    "key": "font.full_name",
+    "kinds": [
+      "font"
+    ],
+    "label": "Full Name",
+    "namespace": "font",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "PostScript name (name ID 6).",
+    "example": "SegoeUI",
+    "key": "font.postscript_name",
+    "kinds": [
+      "font"
+    ],
+    "label": "PostScript Name",
+    "namespace": "font",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Version string (name ID 5).",
+    "example": "Version 5.62",
+    "key": "font.version",
+    "kinds": [
+      "font"
+    ],
+    "label": "Version",
+    "namespace": "font",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Copyright notice (name ID 0).",
+    "example": null,
+    "key": "font.copyright",
+    "kinds": [
+      "font"
+    ],
+    "label": "Copyright",
+    "namespace": "font",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Designer (name ID 9).",
+    "example": null,
+    "key": "font.designer",
+    "kinds": [
+      "font"
+    ],
+    "label": "Designer",
+    "namespace": "font",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Manufacturer/vendor (name ID 8).",
+    "example": "Microsoft Corporation",
+    "key": "font.vendor",
+    "kinds": [
+      "font"
+    ],
+    "label": "Vendor",
+    "namespace": "font",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Description (name ID 10).",
+    "example": null,
+    "key": "font.description",
+    "kinds": [
+      "font"
+    ],
+    "label": "Description",
+    "namespace": "font",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Design units per em (head table).",
+    "example": "2048",
+    "key": "font.units_per_em",
+    "kinds": [
+      "font"
+    ],
+    "label": "Units Per Em",
+    "namespace": "font",
+    "value_kind": "integer",
+    "writable": false
+  },
+  {
+    "description": "SFNT flavor (TrueType, OpenType/CFF, collection).",
+    "example": "TrueType",
+    "key": "font.format",
+    "kinds": [
+      "font"
+    ],
+    "label": "Format",
+    "namespace": "font",
+    "value_kind": "text",
+    "writable": false
+  },
+  {
+    "description": "<title> element inside the svg root.",
+    "example": "logo",
+    "key": "svg.title",
+    "kinds": [
+      "svg"
+    ],
+    "label": "Title",
+    "namespace": "svg",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "<desc> element inside the svg root.",
+    "example": null,
+    "key": "svg.description",
+    "kinds": [
+      "svg"
+    ],
+    "label": "Description",
+    "namespace": "svg",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "dc:creator inside <metadata>.",
+    "example": null,
+    "key": "svg.creator",
+    "kinds": [
+      "svg"
+    ],
+    "label": "Creator",
+    "namespace": "svg",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Declared width attribute on the root element.",
+    "example": "640",
+    "key": "svg.width",
+    "kinds": [
+      "svg"
+    ],
+    "label": "Width",
+    "namespace": "svg",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Declared height attribute on the root element.",
+    "example": "480",
+    "key": "svg.height",
+    "kinds": [
+      "svg"
+    ],
+    "label": "Height",
+    "namespace": "svg",
+    "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "viewBox attribute value on the root element.",
+    "example": "0 0 640 480",
+    "key": "svg.viewbox",
+    "kinds": [
+      "svg"
+    ],
+    "label": "ViewBox",
+    "namespace": "svg",
+    "value_kind": "text",
+    "writable": true
+  }
+]</script>
+  <pre><button class="copy">copy</button>document.getElementById('field-registry').textContent</pre>
+</section>
+</div>
+
+<footer><div class="wrap">
+  generated by <code>metaedit docs</code> — field &amp; command reference · MIT
+</div></footer>
+
+<script>
+document.querySelectorAll('pre .copy').forEach(function(b){
+  b.addEventListener('click',function(){
+    var t=b.parentNode.textContent.replace(/^copy/,'');
+    navigator.clipboard&&navigator.clipboard.writeText(t);
+    b.textContent='copied'; setTimeout(function(){b.textContent='copy'},1200);
+  });
+});
+</script>
+</body>
+</html>
