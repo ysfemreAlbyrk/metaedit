@@ -234,7 +234,6 @@ pub(crate) fn cmp_side_header(
 
 /// Renders one side's value cell — editable when the field is writable on
 /// that side, dimmed read-only text otherwise, "not present" when the key
-
 /// doesn't exist in that file at all.
 pub(crate) fn cmp_value_cell(
     ui: &mut egui::Ui,
@@ -279,7 +278,6 @@ pub(crate) fn cmp_value_cell(
 /// two halves can never scroll out of sync — there is only one ScrollArea.
 /// Keys are the ordered union of both files' fields; a field missing on one
 /// side renders an empty cell there.
-
 pub(crate) fn cmp_rows(
     ui: &mut egui::Ui,
     left: &mut Option<CompareSide>,

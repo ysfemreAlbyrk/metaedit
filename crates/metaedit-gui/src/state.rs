@@ -123,8 +123,6 @@ pub(crate) fn persist_recent(recent: &[PathBuf]) {
     }
 }
 
-/// File bytes for the egui image loader; None for non-image kinds or
-
 /// The fonts bundled with egui lack symbol glyphs (◈ ● ⚠ …), which render
 /// as squares. Load a symbol-rich system font as a *fallback* — it is
 /// appended last in each family, so it only fills in missing glyphs.

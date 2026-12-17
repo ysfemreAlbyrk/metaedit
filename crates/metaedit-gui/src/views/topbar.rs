@@ -1,153 +1,171 @@
-//! Top bar — mode tabs and app-level actions.
+//! Doc bar — open-file tabs on the left, the active view's control
+//! cluster on the right. One thin band under the app bar.
 
 use eframe::egui;
-use egui::{Align, CornerRadius, Frame, Layout, RichText, Stroke};
+use egui::{
+    Align, CornerRadius, Frame, Layout, Rect, RichText, ScrollArea, Stroke, UiBuilder, pos2,
+};
 use egui_phosphor::regular as ic;
 
 use crate::state::{App, Mode};
 use crate::theme;
+use crate::views::edit::edit_controls;
 
 pub(crate) fn top_bar(app: &mut App, ctx: &egui::Context) {
-    egui::TopBottomPanel::top("topbar")
-        .frame(Frame::new().fill(theme::BG_PANEL).inner_margin(egui::Margin::symmetric(18, 10)))
+    egui::TopBottomPanel::top("docbar")
+        .exact_height(42.0)
+        .frame(
+            Frame::new()
+                .fill(theme::BG_PANEL)
+                .inner_margin(egui::Margin::symmetric(18, 0)),
+        )
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
-                ui.add_space(2.0);
-                for (label, m, tip) in [
-                    ("Edit", Mode::Edit, "Inspect and edit one file"),
-                    ("Compare", Mode::Compare, "Two files side by side — push values either way"),
-                    ("Structure", Mode::Structure, "Raw container layout: chunks, markers, hidden data"),
-                ] {
-                    let active = app.mode == m;
-                    let btn = egui::Button::new(
-                        RichText::new(label)
-                            .size(12.0)
-                            .color(if active { theme::BG_DEEP } else { theme::TEXT_DIM })
-                            .strong(),
-                    )
-                    .fill(if active { theme::ACCENT } else { theme::BG_RAISED });
-                    if ui.add(btn).on_hover_text(tip).clicked() {
-                        app.mode = m;
-                    }
-                }
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if app.mode != Mode::Compare
-                        && ui
-                            .add(
-                                egui::Button::new(
-                                    RichText::new("Open file…").color(theme::BG_DEEP).strong(),
-                                )
-                                .fill(theme::ACCENT),
-                            )
-                            .on_hover_text("Pick a file (JPEG, PNG, WebP, TIFF, PDF)")
-                            .clicked()
-                    {
-                        app.open_dialog();
-                    }
-                });
+                // Render the right-aligned control cluster first — its
+                // response rect tells us the exact width it consumed, so
+                // the tab strip gets a bounded region that never overlaps
+                // at small widths.
+                let row = ui.max_rect();
+                // Fixed part of the control cluster (everything but the
+                // filter) measured at ~677 px — the filter soaks up whatever
+                // space remains after the tab strip gets its share.
+                const CLUSTER_FIXED: f32 = 677.0;
+                const TABS_MIN: f32 = 200.0;
+                let filter_w = if app.mode == Mode::Edit {
+                    (row.width() - CLUSTER_FIXED - TABS_MIN).clamp(60.0, 160.0)
+                } else {
+                    0.0
+                };
+                let controls_w = ui
+                    .with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if app.mode == Mode::Edit {
+                            edit_controls(ui, app, filter_w);
+                        }
+                    })
+                    .response
+                    .rect
+                    .width();
+                let tabs_rect = Rect::from_min_max(
+                    row.min,
+                    pos2(
+                        (row.max.x - controls_w - 10.0).max(row.min.x + 80.0),
+                        row.max.y,
+                    ),
+                );
+                let mut strip = ui.new_child(
+                    UiBuilder::new()
+                        .id_salt("doc_tabs")
+                        .max_rect(tabs_rect)
+                        .layout(Layout::left_to_right(Align::Center)),
+                );
+                ScrollArea::horizontal()
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                    .show(&mut strip, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 5.0;
+                            tab_strip(ui, app);
+                        });
+                    });
             });
-
-            // tab strip — one chip per open document
-            if !app.docs.is_empty() {
-                ui.add_space(6.0);
-                let mut focus: Option<usize> = None;
-                let mut close: Option<usize> = None;
-                let mut plus = false;
-                ui.horizontal(|ui| {
-                    for (i, d) in app.docs.iter().enumerate() {
-                        let is_active = app.active == Some(i);
-                        let armed = app.armed_close == Some(i);
-                        let dirty = !d.dirty_edits().is_empty();
-                        let name: String = {
-                            let n = d.file_name();
-                            if n.chars().count() > 24 {
-                                format!("{}…", n.chars().take(23).collect::<String>())
-                            } else {
-                                n
-                            }
-                        };
-                        Frame::new()
-                            .fill(if is_active { theme::BG_HOVER } else { theme::BG_RAISED })
-                            .stroke(Stroke::new(
-                                1.0,
-                                if is_active {
-                                    theme::ACCENT.gamma_multiply(0.55)
-                                } else {
-                                    theme::EDGE
-                                },
-                            ))
-                            .corner_radius(CornerRadius::same(6))
-                            .inner_margin(egui::Margin::symmetric(10, 4))
-                            .show(ui, |ui| {
-                                ui.spacing_mut().item_spacing.x = 5.0;
-                                let resp = ui
-                                    .add(
-                                        egui::Button::new(
-                                            RichText::new(&name)
-                                                .size(12.0)
-                                                .color(if is_active {
-                                                    theme::TEXT
-                                                } else {
-                                                    theme::TEXT_DIM
-                                                })
-                                                .strong(),
-                                        )
-                                        .frame(false),
-                                    )
-                                    .on_hover_text(d.path.display().to_string());
-                                if resp.clicked() {
-                                    focus = Some(i);
-                                }
-                                if resp.middle_clicked() {
-                                    close = Some(i);
-                                }
-                                if dirty {
-                                    ui.label(
-                                        RichText::new("●").size(8.0).color(theme::ACCENT_WARM),
-                                    )
-                                    .on_hover_text("unsaved changes");
-                                }
-                                let xcol = if armed { theme::DANGER } else { theme::TEXT_DIM };
-                                let x = ui
-                                    .add(
-                                        egui::Button::new(
-                                            RichText::new(ic::X).size(9.5).color(xcol),
-                                        )
-                                        .frame(false),
-                                    )
-                                    .on_hover_text(if armed {
-                                        "pending edits — click again to discard"
-                                    } else {
-                                        "close tab (Ctrl+W / middle click)"
-                                    });
-                                if x.clicked() {
-                                    close = Some(i);
-                                }
-                            });
-                        ui.add_space(4.0);
-                    }
-                    if ui
-                        .add(
-                            egui::Button::new(
-                                RichText::new(ic::PLUS).size(12.0).color(theme::TEXT_DIM),
-                            )
-                            .frame(false),
-                        )
-                        .on_hover_text("Open another file")
-                        .clicked()
-                    {
-                        plus = true;
-                    }
-                });
-                if let Some(i) = focus {
-                    app.focus_tab(i);
-                }
-                if let Some(i) = close {
-                    app.try_close_tab(i);
-                }
-                if plus {
-                    app.open_dialog();
-                }
-            }
+            // bottom hairline separating the bar from the content
+            let sep = ui.max_rect();
+            ui.painter().hline(
+                sep.x_range(),
+                sep.max.y - 0.5,
+                Stroke::new(1.0, theme::EDGE),
+            );
         });
+}
+
+/// One chip per open document — name, dirty dot, two-click close —
+/// plus a "+" chip that opens the file dialog.
+fn tab_strip(ui: &mut egui::Ui, app: &mut App) {
+    let mut focus: Option<usize> = None;
+    let mut close: Option<usize> = None;
+    let mut plus = false;
+    for (i, d) in app.docs.iter().enumerate() {
+        let is_active = app.active == Some(i);
+        let armed = app.armed_close == Some(i);
+        let dirty = !d.dirty_edits().is_empty();
+        let name: String = {
+            let n = d.file_name();
+            if n.chars().count() > 24 {
+                format!("{}…", n.chars().take(23).collect::<String>())
+            } else {
+                n
+            }
+        };
+        Frame::new()
+            .fill(if is_active { theme::BG_HOVER } else { theme::BG_RAISED })
+            .stroke(Stroke::new(
+                1.0,
+                if is_active {
+                    theme::ACCENT.gamma_multiply(0.55)
+                } else {
+                    theme::EDGE
+                },
+            ))
+            .corner_radius(CornerRadius::same(6))
+            .inner_margin(egui::Margin::symmetric(10, 4))
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.x = 5.0;
+                let resp = ui
+                    .add(
+                        egui::Button::new(
+                            RichText::new(&name)
+                                .size(12.0)
+                                .color(if is_active {
+                                    theme::TEXT
+                                } else {
+                                    theme::TEXT_DIM
+                                })
+                                .strong(),
+                        )
+                        .frame(false),
+                    )
+                    .on_hover_text(d.path.display().to_string());
+                if resp.clicked() {
+                    focus = Some(i);
+                }
+                if resp.middle_clicked() {
+                    close = Some(i);
+                }
+                if dirty {
+                    ui.label(RichText::new("●").size(8.0).color(theme::ACCENT_WARM))
+                        .on_hover_text("unsaved changes");
+                }
+                let xcol = if armed { theme::DANGER } else { theme::TEXT_DIM };
+                let x = ui
+                    .add(
+                        egui::Button::new(RichText::new(ic::X).size(9.5).color(xcol)).frame(false),
+                    )
+                    .on_hover_text(if armed {
+                        "pending edits — click again to discard"
+                    } else {
+                        "close tab (Ctrl+W / middle click)"
+                    });
+                if x.clicked() {
+                    close = Some(i);
+                }
+            });
+    }
+    if ui
+        .add(
+            egui::Button::new(RichText::new(ic::PLUS).size(12.0).color(theme::TEXT_DIM))
+                .frame(false),
+        )
+        .on_hover_text("Open another file (Ctrl+O)")
+        .clicked()
+    {
+        plus = true;
+    }
+    if let Some(i) = focus {
+        app.focus_tab(i);
+    }
+    if let Some(i) = close {
+        app.try_close_tab(i);
+    }
+    if plus {
+        app.open_dialog();
+    }
 }

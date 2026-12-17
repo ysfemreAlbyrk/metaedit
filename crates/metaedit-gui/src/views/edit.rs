@@ -1,7 +1,7 @@
 //! Edit view — field rows and the pending-edit workflow.
 
 use eframe::egui;
-use egui::{Align, CornerRadius, Frame, Layout, RichText};
+use egui::{Align, CornerRadius, Frame, Layout, RichText, Stroke, Vec2};
 use egui_phosphor::regular as ic;
 use metaedit_core::MetaField;
 
@@ -169,84 +169,81 @@ pub(crate) fn field_row(ui: &mut egui::Ui, f: &MetaField, doc: &mut Document) {
     });
 }
 
+/// The edit view's toolbar cluster — lives in the doc bar's right group.
+/// Called inside a `right_to_left` layout, so items are added in
+/// right-to-left order: Save first, view controls last.
+pub(crate) fn edit_controls(ui: &mut egui::Ui, app: &mut App, filter_w: f32) {
+    let dirty = app
+        .active_doc()
+        .map(|d| d.dirty_edits())
+        .unwrap_or_default();
+    let save = ui.add_enabled(
+        !dirty.is_empty(),
+        egui::Button::new(
+            RichText::new(format!("{}  Save changes", ic::FLOPPY_DISK))
+                .color(if !dirty.is_empty() {
+                    theme::BG_DEEP
+                } else {
+                    theme::TEXT_DIM
+                })
+                .strong(),
+        )
+        .fill(if !dirty.is_empty() { theme::ACCENT } else { theme::BG_RAISED }),
+    );
+    if save.clicked() {
+        app.save();
+    }
+    if !dirty.is_empty() {
+        let tip = dirty
+            .iter()
+            .map(|e| match &e.value {
+                Some(v) => format!("{} = {}", e.key, v),
+                None => format!("{}  (remove)", e.key),
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        ui.label(
+            RichText::new(format!("● {} pending", dirty.len()))
+                .size(11.5)
+                .color(theme::ACCENT_WARM),
+        )
+        .on_hover_text(tip);
+    }
+    if app.active_doc().is_some() {
+        if ui
+            .button(RichText::new(format!("{}  Copy JSON", ic::CLIPBOARD_TEXT)).size(11.5))
+            .on_hover_text("Copy the full inspection as JSON")
+            .clicked()
+        {
+            app.copy_json(ui.ctx());
+        }
+        if ui
+            .button(RichText::new(format!("{}  Export…", ic::EXPORT)).size(11.5))
+            .on_hover_text("Write the inspection JSON to a file")
+            .clicked()
+        {
+            app.export_json();
+        }
+    }
+    // hairline between the action cluster and the view toggles
+    ui.add_space(4.0);
+    let (sep_rect, _) = ui.allocate_exact_size(Vec2::new(1.0, 18.0), egui::Sense::hover());
+    ui.painter().vline(
+        sep_rect.center().x,
+        sep_rect.y_range(),
+        Stroke::new(1.0, theme::EDGE),
+    );
+    ui.add_space(4.0);
+    ui.checkbox(&mut app.show_readonly, "show read-only");
+    ui.add(
+        egui::TextEdit::singleline(&mut app.filter)
+            .desired_width(filter_w)
+            .hint_text(format!("{}  Filter by key or label…", ic::MAGNIFYING_GLASS)),
+    );
+    mode_picker(ui, &mut app.edit_mode);
+}
+
 pub(crate) fn edit_view(ui: &mut egui::Ui, app: &mut App) {
-    // toolbar
-    ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new("METADATA")
-                        .size(11.0)
-                        .color(theme::TEXT_DIM)
-                        .strong(),
-                );
-                ui.add_space(12.0);
-                mode_picker(ui, &mut app.edit_mode);
-                ui.add_space(12.0);
-                ui.add(
-                    egui::TextEdit::singleline(&mut app.filter)
-                        .desired_width(200.0)
-                        .hint_text(format!("{}  Filter by key or label…", ic::MAGNIFYING_GLASS)),
-                );
-                ui.checkbox(&mut app.show_readonly, "show read-only");
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let dirty = app
-                        .active_doc()
-                        .map(|d| d.dirty_edits())
-                        .unwrap_or_default();
-                    let save = ui.add_enabled(
-                        !dirty.is_empty(),
-                        egui::Button::new(
-                            RichText::new(format!("{}  Save changes", ic::FLOPPY_DISK))
-                                .color(if !dirty.is_empty() {
-                                    theme::BG_DEEP
-                                } else {
-                                    theme::TEXT_DIM
-                                })
-                                .strong(),
-                        )
-                        .fill(if !dirty.is_empty() { theme::ACCENT } else { theme::BG_RAISED }),
-                    );
-                    if save.clicked() {
-                        app.save();
-                    }
-                    if !dirty.is_empty() {
-                        let tip = dirty
-                            .iter()
-                            .map(|e| match &e.value {
-                                Some(v) => format!("{} = {}", e.key, v),
-                                None => format!("{}  (remove)", e.key),
-                            })
-                            .collect::<Vec<_>>()
-                            .join("\n");
-                        ui.label(
-                            RichText::new(format!("● {} pending", dirty.len()))
-                                .size(11.5)
-                                .color(theme::ACCENT_WARM),
-                        )
-                        .on_hover_text(tip);
-                    }
-                    ui.add_space(6.0);
-                    if app.active_doc().is_some() {
-                        if ui
-                            .button(
-                                RichText::new(format!("{}  Copy JSON", ic::CLIPBOARD_TEXT))
-                                    .size(11.5),
-                            )
-                            .on_hover_text("Copy the full inspection as JSON")
-                            .clicked()
-                        {
-                            app.copy_json(ui.ctx());
-                        }
-                        if ui
-                            .button(RichText::new(format!("{}  Export…", ic::EXPORT)).size(11.5))
-                            .on_hover_text("Write the inspection JSON to a file")
-                            .clicked()
-                        {
-                            app.export_json();
-                        }
-                    }
-                });
-            });
-            ui.add_space(10.0);
 
             let filter = app.filter.clone();
             let show_readonly = app.show_readonly;

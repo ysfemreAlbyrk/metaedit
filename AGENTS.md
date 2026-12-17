@@ -132,11 +132,14 @@ Two frontends share `metaedit-core`.
 - GUI release builds use `windows_subsystem = "windows"` (no console);
   debug keeps the console for logs.
 - GUI is borderless (`with_decorations(false)`): `title_bar()` draws the
-  34px chrome (mark, drag zone via `ViewportCommand::StartDrag`,
-  double-click maximize, min/max/close), `resize_zones()` adds 8 edge
-  `Area`s with `ViewportCommand::BeginResize` — both skipped when
-  maximized. Window icon/VERSIONINFO come from `metaedit-gui/build.rs`
-  (windres → `assets/icon.ico`).
+  40px app bar (mark + wordmark, drag zone via `ViewportCommand::StartDrag`,
+  double-click maximize, centered `nav_switch` mode pill, min/max/close),
+  `resize_zones()` adds 8 edge `Area`s with `ViewportCommand::BeginResize` —
+  both skipped when maximized. Under it, `views/topbar.rs` is the 42px doc
+  bar: tab chips + "+" left (measured-rect `new_child` region), the active
+  view's control cluster right (`edit_controls` in Edit mode). Window
+  icon/VERSIONINFO come from `metaedit-gui/build.rs` (windres →
+  `assets/icon.ico`).
 - New deps for extended formats: `lofty` (audio, Probe guesses by
   content), `mp4ameta` (MP4 ilst, needs mdat atom), `pelite` (PE
   VERSIONINFO, read-only by design), `zip` (deflate only), `quick-xml`.

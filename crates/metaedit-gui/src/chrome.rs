@@ -33,9 +33,9 @@ pub(crate) fn paint_mark(painter: &egui::Painter, c: egui::Pos2, r: f32, core_r:
 
 
 /// minimize/maximize/close buttons — the window chrome is ours.
-pub(crate) fn title_bar(app: &App, ctx: &egui::Context) {
+pub(crate) fn title_bar(app: &mut App, ctx: &egui::Context) {
     egui::TopBottomPanel::top("titlebar")
-        .exact_height(34.0)
+        .exact_height(40.0)
         .frame(
             Frame::new()
                 .fill(theme::BG_DEEP)
@@ -44,8 +44,8 @@ pub(crate) fn title_bar(app: &App, ctx: &egui::Context) {
         .show(ctx, |ui| {
             // Canonical pattern (egui custom_window_frame example): register
             // the drag interact on the WHOLE bar rect first; the window
-            // buttons are allocated afterwards so they win clicks at their
-            // spots, while every other pixel (labels, logo, gaps) drags.
+            // buttons and nav switcher are allocated afterwards so they
+            // win clicks at their spots, while every other pixel drags.
             let bar_rect = ui.max_rect().expand2(vec2(10.0, 0.0));
             let bar_resp =
                 ui.interact(bar_rect, egui::Id::new("titlebar_drag"), Sense::click_and_drag());
@@ -65,8 +65,8 @@ pub(crate) fn title_bar(app: &App, ctx: &egui::Context) {
                 Stroke::new(1.0, theme::EDGE),
             );
             ui.horizontal(|ui| {
-                // Tight wordmark: mark + "meta" + accent "edit", baseline-aligned.
                 ui.spacing_mut().item_spacing.x = 3.0;
+                // Tight wordmark: mark + "meta" + accent "edit", baseline-aligned.
                 let (mrect, _) = ui.allocate_exact_size(vec2(15.0, 15.0), Sense::hover());
                 paint_mark(ui.painter(), mrect.center(), 7.5, 3.2, theme::BG_DEEP);
                 ui.add_space(1.0);
@@ -76,6 +76,17 @@ pub(crate) fn title_bar(app: &App, ctx: &egui::Context) {
                 ui.label(
                     RichText::new("edit").size(14.0).color(theme::ACCENT).strong(),
                 );
+
+                // centered mode switcher — the measured width is persisted so
+                // the pill is exactly centered (one-frame convergence)
+                let sw_id = egui::Id::new("nav_switch_w");
+                let sw = ctx
+                    .data_mut(|d| d.get_temp::<f32>(sw_id))
+                    .unwrap_or(210.0);
+                let pad = ui.max_rect().center().x - sw * 0.5 - ui.cursor().min.x;
+                ui.add_space(pad.max(10.0));
+                let nav = crate::widgets::nav_switch(ui, &mut app.mode);
+                ctx.data_mut(|d| d.insert_temp(sw_id, nav.rect.width()));
 
                 // right-aligned window controls
                 let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
@@ -94,7 +105,6 @@ pub(crate) fn title_bar(app: &App, ctx: &egui::Context) {
                 });
             });
         });
-    let _ = app;
 }
 
 
@@ -125,7 +135,6 @@ pub(crate) fn win_btn(ui: &mut egui::Ui, icon: &str, danger: bool, tip: &str) ->
 /// Invisible resize strips around the window edges — borderless windows
 /// need these since the OS no longer provides frame resizing. Pattern from
 /// egui_desktop::render_resize_handles: an Area pinned at the edge with
-
 /// `set_min_size` + `allocate_space`, then `ui.interact` on the allocated
 /// (relative) rect — NOT `allocate_rect` with absolute coords, which the
 /// Area's clipping rect can swallow.
