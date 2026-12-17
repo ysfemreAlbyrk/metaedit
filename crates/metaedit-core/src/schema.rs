@@ -500,13 +500,13 @@ pub static FIELDS: &[FieldSpec] = &[
         kinds: ALL,
         exif_ifd: None,
     },
-    // ---- File facts (computed, read-only) -----------------------------------
+    // ---- File facts (computed; name/dir/ext/readonly/size are writable) ---
     FieldSpec {
         key: "file.name",
         label: "File Name",
-        description: "Base name of the file, including extension.",
+        description: "Base name of the file, including extension — setting it renames the file.",
         value_kind: ValueKind::Text,
-        writable: false,
+        writable: true,
         example: Some("photo.jpg"),
         kinds: ALL,
         exif_ifd: None,
@@ -514,9 +514,9 @@ pub static FIELDS: &[FieldSpec] = &[
     FieldSpec {
         key: "file.directory",
         label: "Directory",
-        description: "Parent directory of the file.",
+        description: "Parent directory of the file — setting it moves the file there.",
         value_kind: ValueKind::Text,
-        writable: false,
+        writable: true,
         example: Some("C:/Pictures"),
         kinds: ALL,
         exif_ifd: None,
@@ -534,9 +534,9 @@ pub static FIELDS: &[FieldSpec] = &[
     FieldSpec {
         key: "file.size_bytes",
         label: "File Size (bytes)",
-        description: "Exact file size in bytes.",
+        description: "Exact file size in bytes — setting truncates or zero-extends the file.",
         value_kind: ValueKind::Integer,
-        writable: false,
+        writable: true,
         example: Some("1258291"),
         kinds: ALL,
         exif_ifd: None,
@@ -554,9 +554,9 @@ pub static FIELDS: &[FieldSpec] = &[
     FieldSpec {
         key: "file.extension",
         label: "File Extension",
-        description: "File extension (lowercase), or the canonical extension of the detected type.",
+        description: "File extension (lowercase) — setting it renames the file's extension.",
         value_kind: ValueKind::Text,
-        writable: false,
+        writable: true,
         example: Some("jpg"),
         kinds: ALL,
         exif_ifd: None,
@@ -585,20 +585,20 @@ pub static FIELDS: &[FieldSpec] = &[
     FieldSpec {
         key: "file.readonly",
         label: "Read-Only",
-        description: "Whether the read-only attribute is set. Note: this says nothing about ACLs.",
+        description: "Whether the read-only attribute is set — setting it toggles the flag. Note: this says nothing about ACLs.",
         value_kind: ValueKind::Boolean,
-        writable: false,
+        writable: true,
         example: Some("false"),
         kinds: ALL,
         exif_ifd: None,
     },
-    // ---- Image structure (computed, read-only) ------------------------------
+    // ---- Image structure (computed; width/height resize via re-encode) -----
     FieldSpec {
         key: "image.width",
         label: "Image Width",
-        description: "Pixel width, parsed from the image header.",
+        description: "Pixel width — setting resizes and re-encodes the image (aspect kept when height unset; lossy for JPEG/WebP, drops embedded metadata).",
         value_kind: ValueKind::Integer,
-        writable: false,
+        writable: true,
         example: Some("4000"),
         kinds: PIXEL_KINDS,
         exif_ifd: None,
@@ -606,9 +606,9 @@ pub static FIELDS: &[FieldSpec] = &[
     FieldSpec {
         key: "image.height",
         label: "Image Height",
-        description: "Pixel height, parsed from the image header.",
+        description: "Pixel height — setting resizes and re-encodes the image (aspect kept when width unset; lossy for JPEG/WebP, drops embedded metadata).",
         value_kind: ValueKind::Integer,
-        writable: false,
+        writable: true,
         example: Some("3000"),
         kinds: PIXEL_KINDS,
         exif_ifd: None,
@@ -696,15 +696,15 @@ pub static FIELDS: &[FieldSpec] = &[
         kinds: &[Pdf],
         exif_ifd: None,
     },
-    // ---- XMP (read-only) ----------------------------------------------------
+    // ---- XMP ----------------------------------------------------------------
     FieldSpec {
         key: "xmp.packet",
         label: "XMP Packet",
-        description: "Raw XMP metadata stream embedded in the file (read-only for now).",
+        description: "Raw XMP metadata packet — set to inject/replace it, remove to strip it. JPEG: APP1 segment, WebP: XMP chunk, PNG: XML:com.adobe.xmp iTXt, PDF: catalog Metadata stream.",
         value_kind: ValueKind::Raw,
-        writable: false,
-        example: None,
-        kinds: &[Pdf],
+        writable: true,
+        example: Some("<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF/></x:xmpmeta>"),
+        kinds: &[Jpeg, Png, WebP, Pdf],
         exif_ifd: None,
     },
     // ---- AUDIO --------------------------------------------------------------

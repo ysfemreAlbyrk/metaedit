@@ -26,6 +26,7 @@ zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2
 mp4ameta = "0.13.0"
 pelite = "0.10.0"
 quick-xml = "0.42.0"
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp", "gif", "tiff"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.60", features = [

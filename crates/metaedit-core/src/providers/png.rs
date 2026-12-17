@@ -10,6 +10,9 @@ const CHUNK_ITXT: [u8; 4] = *b"iTXt";
 const CHUNK_ZTXT: [u8; 4] = *b"zTXt";
 const CHUNK_IEND: [u8; 4] = *b"IEND";
 
+/// The registered iTXt keyword carrying an embedded XMP packet.
+const XMP_KEYWORD: &str = "XML:com.adobe.xmp";
+
 /// key -> registered PNG keyword.
 fn keyword_for_key(key: &str) -> Option<&'static str> {
     Some(match key {
@@ -28,6 +31,9 @@ fn keyword_for_key(key: &str) -> Option<&'static str> {
 }
 
 fn key_for_keyword(keyword: &str) -> String {
+    if keyword == XMP_KEYWORD {
+        return "xmp.packet".to_string();
+    }
     crate::schema::all_fields()
         .iter()
         .find(|s| s.key.starts_with("png.") && keyword_for_key(s.key) == Some(keyword))
@@ -122,7 +128,14 @@ pub fn read_text(png: &Png) -> Vec<MetaField> {
 pub fn apply_text(png: &mut Png, edits: &[FieldEdit]) -> Vec<FieldOutcome> {
     let mut outcomes = Vec::new();
     for edit in edits {
-        let Some(keyword) = keyword_for_key(&edit.key) else {
+        // `xmp.packet` lives in an iTXt chunk with the registered
+        // XMP keyword — same machinery as regular text fields.
+        let keyword = if edit.key == "xmp.packet" {
+            Some(XMP_KEYWORD)
+        } else {
+            keyword_for_key(&edit.key)
+        };
+        let Some(keyword) = keyword else {
             outcomes.push(FieldOutcome {
                 key: edit.key.clone(),
                 status: FieldStatus::Failed,

@@ -7,18 +7,18 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use eframe::egui;
+use poll_promise::Promise;
 use egui::{
     pos2, vec2, Align, Align2, Area, Color32, CornerRadius, CursorIcon, Frame, Layout,
-    Order, PointerButton, Rect, ResizeDirection, RichText, Sense, Shape, Stroke, Vec2,
-    ViewportCommand,
+    PointerButton, ResizeDirection, RichText, Sense, Shape, Stroke, Vec2, ViewportCommand,
 };
 use egui_phosphor::regular as ic;
 use metaedit_core::{
-    apply_edits, history_entries, inspect, restore_to, undo, EditOptions, FieldEdit, HistoryEntry,
-    Inspection, MetaError, MetaField,
+    apply_edits, history_entries, inspect, restore_to, undo, EditOptions, EditReport, FieldEdit,
+    HistoryEntry, Inspection, MetaError, MetaField,
 };
 
 /// An edit buffer and an original value differ — treating "" and None as
@@ -150,6 +150,58 @@ impl CompareSide {
     }
 }
 
+/// Background work — file IO, metadata parsing, writes and native dialogs
+/// all run off the UI thread via `poll_promise` so the interface never
+/// stalls. Polled once per frame in `App::poll_jobs`.
+enum Job {
+    /// inspect + structure + history for a new tab
+    OpenDoc {
+        path: PathBuf,
+        promise: Promise<Result<Document, MetaError>>,
+    },
+    /// replace an existing doc in place (undo/restore follow-ups)
+    Reload {
+        path: PathBuf,
+        note: String,
+        promise: Promise<Result<Document, MetaError>>,
+    },
+    /// apply_edits then reopen the (possibly renamed) file
+    Save {
+        orig_path: PathBuf,
+        promise: Promise<Result<SaveOutcome, MetaError>>,
+    },
+    CmpLoad {
+        left: bool,
+        promise: Promise<Result<CompareSide, String>>,
+    },
+    CmpSave {
+        left: bool,
+        promise: Promise<Result<(EditReport, Inspection), MetaError>>,
+    },
+    /// native file dialog — blocks its own thread, not the UI
+    Pick {
+        purpose: PickPurpose,
+        promise: Promise<Option<PathBuf>>,
+    },
+    /// pick a destination and write JSON inside the worker thread
+    Export {
+        promise: Promise<Result<Option<PathBuf>, String>>,
+    },
+}
+
+enum PickPurpose {
+    OpenTab,
+    CmpLeft,
+    CmpRight,
+}
+
+/// `apply_edits` report plus the re-opened document (Ok even when the
+/// reopen itself fails — the save already happened).
+struct SaveOutcome {
+    report: EditReport,
+    doc: Result<Document, MetaError>,
+}
+
 /// One open file — everything a tab owns: inspection, pending edits,
 /// history, thumbnail and the structure report.
 struct Document {
@@ -185,24 +237,6 @@ impl Document {
             edits: HashMap::new(),
             removed: HashSet::new(),
         })
-    }
-
-    /// Re-inspect after a successful write (save/undo/restore) and reset
-    /// the pending-edit buffers.
-    fn reload(&mut self) {
-        if let Ok(insp) = inspect(&self.path) {
-            self.original = insp
-                .fields
-                .iter()
-                .map(|f| (f.key.clone(), f.value.clone()))
-                .collect();
-            self.thumb = load_thumb(&self.path, &insp);
-            self.insp = insp;
-            self.edits.clear();
-            self.removed.clear();
-            self.structure = metaedit_core::analyze_structure(&self.path).ok();
-            self.history = history_entries(&self.path).unwrap_or_default();
-        }
     }
 
     fn dirty_edits(&self) -> Vec<FieldEdit> {
@@ -251,6 +285,11 @@ struct App {
     /// recent files, most recent first (persisted)
     recent: Vec<PathBuf>,
     preview_open: bool,
+    /// in-flight background jobs (loads, saves, dialogs)
+    jobs: Vec<Job>,
+    /// last known maximized state — a change requests a repaint to clear
+    /// stale swapchain frames on borderless windows
+    was_maximized: bool,
 }
 
 fn recent_store_path() -> PathBuf {
@@ -350,6 +389,8 @@ impl App {
             status: None,
             recent: load_recent(),
             preview_open: false,
+            jobs: Vec::new(),
+            was_maximized: false,
         };
         // `metaedit-gui <file>` opens the file straight into a tab — also the
         // hook for a future file-association.
@@ -375,25 +416,19 @@ impl App {
     }
 
     /// Open a file in a tab — focuses the existing tab when already open.
+    /// The load itself runs on a worker thread (`Job::OpenDoc`).
     fn open_doc(&mut self, path: PathBuf) {
         if let Some(i) = self.docs.iter().position(|d| d.path == path) {
             self.focus_tab(i);
             return;
         }
-        match Document::open(path.clone()) {
-            Ok(doc) => {
-                self.docs.push(doc);
-                self.active = Some(self.docs.len() - 1);
-                self.armed_close = None;
-                self.preview_open = false;
-                self.recent.retain(|p| *p != path);
-                self.recent.insert(0, path);
-                self.recent.truncate(8);
-                persist_recent(&self.recent);
-                self.set_status("File loaded", false);
-            }
-            Err(e) => self.set_status(format!("[{}] {}", e.code.as_str(), e.message), true),
+        if self.jobs.iter().any(|j| matches!(j, Job::OpenDoc { path: p, .. } if *p == path)) {
+            return; // already loading
         }
+        let p2 = path.clone();
+        let promise = Promise::spawn_thread("open-doc", move || Document::open(p2));
+        self.jobs.push(Job::OpenDoc { path, promise });
+        self.set_status("Loading…", false);
     }
 
     fn focus_tab(&mut self, i: usize) {
@@ -434,40 +469,47 @@ impl App {
         };
     }
 
+    /// Spawn the native open dialog on a worker thread — `pick_file`
+    /// blocks, and blocking the UI thread freezes the whole window.
     fn open_dialog(&mut self) {
-        if let Some(path) = rfd::FileDialog::new()
-            .add_filter(
-                "All supported",
-                &[
-                    "jpg", "jpeg", "png", "webp", "tif", "tiff", "gif", "pdf", "mp3", "flac",
-                    "ogg", "opus", "m4a", "wav", "mp4", "m4v", "mov", "mkv", "webm", "avi", "docx",
-                    "xlsx", "pptx", "odt", "ods", "odp", "epub", "zip", "rar", "7z", "exe", "dll",
-                    "ttf", "otf", "ttc", "svg",
-                ],
-            )
-            .add_filter("All files", &["*"])
-            .pick_file()
-        {
-            self.open_doc(path);
-        }
+        let promise = Promise::spawn_thread("pick-file", || {
+            rfd::FileDialog::new()
+                .add_filter(
+                    "All supported",
+                    &[
+                        "jpg", "jpeg", "png", "webp", "tif", "tiff", "gif", "pdf", "mp3", "flac",
+                        "ogg", "opus", "m4a", "wav", "mp4", "m4v", "mov", "mkv", "webm", "avi",
+                        "docx", "xlsx", "pptx", "odt", "ods", "odp", "epub", "zip", "rar", "7z",
+                        "exe", "dll", "ttf", "otf", "ttc", "svg",
+                    ],
+                )
+                .add_filter("All files", &["*"])
+                .pick_file()
+        });
+        self.jobs.push(Job::Pick { purpose: PickPurpose::OpenTab, promise });
+    }
+
+    /// Same dialog routed to a compare side.
+    fn pick_compare_file(&mut self, left: bool) {
+        let promise = Promise::spawn_thread("pick-file-cmp", || {
+            rfd::FileDialog::new()
+                .add_filter("All files", &["*"])
+                .pick_file()
+        });
+        self.jobs.push(Job::Pick {
+            purpose: if left { PickPurpose::CmpLeft } else { PickPurpose::CmpRight },
+            promise,
+        });
     }
 
     fn load_compare_side(&mut self, left: bool, path: PathBuf) {
-        match CompareSide::load(path) {
-            Ok(side) => {
-                if left {
-                    self.cmp_left = Some(side);
-                } else {
-                    self.cmp_right = Some(side);
-                }
-                self.set_status("File loaded", false);
-            }
-            Err(m) => self.set_status(m, true),
-        }
+        let promise = Promise::spawn_thread("cmp-load", move || CompareSide::load(path));
+        self.jobs.push(Job::CmpLoad { left, promise });
+        self.set_status("Loading…", false);
     }
 
     fn save_compare_side(&mut self, left: bool) {
-        let Some(side) = (if left { &mut self.cmp_left } else { &mut self.cmp_right }) else {
+        let Some(side) = (if left { &self.cmp_left } else { &self.cmp_right }) else {
             return;
         };
         let edits = side.dirty_edits();
@@ -476,27 +518,15 @@ impl App {
             return;
         }
         let path = side.path.clone();
-        match apply_edits(&path, &edits, &EditOptions::default()) {
-            Ok(report) => {
-                let failed: Vec<String> = report
-                    .outcomes
-                    .iter()
-                    .filter(|o| o.status == metaedit_core::FieldStatus::Failed)
-                    .map(|o| o.key.clone())
-                    .collect();
-                if let Ok(insp) = inspect(&path) {
-                    side.insp = insp;
-                }
-                side.edits.clear();
-                let (msg, err) = if failed.is_empty() {
-                    ("Saved".to_string(), false)
-                } else {
-                    (format!("Saved, {} field(s) failed: {}", failed.len(), failed.join(", ")), true)
-                };
-                self.set_status(msg, err);
-            }
-            Err(e) => self.set_status(format!("[{}] {}", e.code.as_str(), e.message), true),
-        }
+        let promise = Promise::spawn_thread("cmp-save", move || {
+            let report = apply_edits(&path, &edits, &EditOptions::default())?;
+            // `file.name`/`file.directory` edits move the file — reopen
+            // wherever it ended up.
+            let insp = inspect(&report.output_path)?;
+            Ok((report, insp))
+        });
+        self.jobs.push(Job::CmpSave { left, promise });
+        self.set_status("Saving…", false);
     }
 
     fn save(&mut self) {
@@ -507,33 +537,16 @@ impl App {
             return;
         }
         let path = self.docs[i].path.clone();
-        match apply_edits(&path, &edits, &EditOptions::default()) {
-            Ok(report) => {
-                let failed: Vec<String> = report
-                    .outcomes
-                    .iter()
-                    .filter(|o| o.status == metaedit_core::FieldStatus::Failed)
-                    .map(|o| format!("{} ({})", o.key, o.message.clone().unwrap_or_default()))
-                    .collect();
-                let msg = if failed.is_empty() {
-                    match report.strategy {
-                        metaedit_core::Strategy::InPlace => "Saved in place".to_string(),
-                        metaedit_core::Strategy::Copy => format!(
-                            "In-place failed — wrote copy: {}",
-                            report.output_path.display()
-                        ),
-                    }
-                } else {
-                    format!("Saved, but {} field(s) failed: {}", failed.len(), failed.join(", "))
-                };
-                let err = !failed.is_empty();
-                self.docs[i].reload();
-                self.set_status(msg, err);
-            }
-            Err(e) => {
-                self.set_status(format!("[{}] {}", e.code.as_str(), e.message), true);
-            }
-        }
+        let orig = path.clone();
+        let promise = Promise::spawn_thread("save", move || {
+            let report = apply_edits(&path, &edits, &EditOptions::default())?;
+            // `file.name`/`file.directory` edits move the file — reopen
+            // wherever it ended up so the tab keeps tracking it.
+            let reopen = if path.exists() { path.clone() } else { report.output_path.clone() };
+            Ok(SaveOutcome { report, doc: Document::open(reopen) })
+        });
+        self.jobs.push(Job::Save { orig_path: orig, promise });
+        self.set_status("Saving…", false);
     }
 
     fn copy_json(&mut self, ctx: &egui::Context) {
@@ -556,19 +569,25 @@ impl App {
                 .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_else(|| "file".into())
         );
-        if let Some(out) = rfd::FileDialog::new()
-            .add_filter("JSON", &["json"])
-            .set_file_name(&default)
-            .save_file()
-        {
-            match serde_json::to_string_pretty(insp)
-                .map_err(|e| e.to_string())
-                .and_then(|s| std::fs::write(&out, s).map_err(|e| e.to_string()))
-            {
-                Ok(()) => self.set_status(format!("Exported {}", out.display()), false),
-                Err(e) => self.set_status(format!("export failed: {e}"), true),
+        let json = match serde_json::to_string_pretty(insp) {
+            Ok(s) => s,
+            Err(e) => {
+                self.set_status(format!("serialize failed: {e}"), true);
+                return;
             }
-        }
+        };
+        let promise = Promise::spawn_thread("export-json", move || {
+            let Some(out) = rfd::FileDialog::new()
+                .add_filter("JSON", &["json"])
+                .set_file_name(&default)
+                .save_file()
+            else {
+                return Ok(None);
+            };
+            std::fs::write(&out, json).map_err(|e| e.to_string())?;
+            Ok(Some(out))
+        });
+        self.jobs.push(Job::Export { promise });
     }
 
     fn reveal_in_folder(&self) {
@@ -593,27 +612,195 @@ impl App {
 
     fn do_undo(&mut self) {
         let Some(path) = self.active_doc().map(|d| d.path.clone()) else { return };
-        match undo(&path) {
-            Ok(_) => {
-                if let Some(doc) = self.active_doc_mut() {
-                    doc.reload();
-                }
-                self.set_status("Undid last change", false);
-            }
-            Err(e) => self.set_status(format!("[{}] {}", e.code.as_str(), e.message), true),
-        }
+        let p2 = path.clone();
+        let promise = Promise::spawn_thread("undo", move || {
+            undo(&p2)?;
+            Document::open(p2)
+        });
+        self.jobs.push(Job::Reload {
+            path,
+            note: "Undid last change".into(),
+            promise,
+        });
     }
 
     fn do_restore(&mut self, id: u64) {
         let Some(path) = self.active_doc().map(|d| d.path.clone()) else { return };
-        match restore_to(&path, id) {
-            Ok(_) => {
-                if let Some(doc) = self.active_doc_mut() {
-                    doc.reload();
-                }
-                self.set_status(format!("Restored snapshot of entry #{id}"), false);
+        let p2 = path.clone();
+        let promise = Promise::spawn_thread("restore", move || {
+            restore_to(&p2, id)?;
+            Document::open(p2)
+        });
+        self.jobs.push(Job::Reload {
+            path,
+            note: format!("Restored snapshot of entry #{id}"),
+            promise,
+        });
+    }
+
+    /// Drain finished background jobs — called once per frame. Ready
+    /// promises are consumed and their results applied to app state.
+    fn poll_jobs(&mut self, ctx: &egui::Context) {
+        if self.jobs.is_empty() {
+            return;
+        }
+        // keep repainting while work is in flight so results land promptly
+        ctx.request_repaint_after(Duration::from_millis(50));
+        let mut i = 0;
+        while i < self.jobs.len() {
+            let ready = match &self.jobs[i] {
+                Job::OpenDoc { promise, .. } => promise.ready().is_some(),
+                Job::Reload { promise, .. } => promise.ready().is_some(),
+                Job::Save { promise, .. } => promise.ready().is_some(),
+                Job::CmpLoad { promise, .. } => promise.ready().is_some(),
+                Job::CmpSave { promise, .. } => promise.ready().is_some(),
+                Job::Pick { promise, .. } => promise.ready().is_some(),
+                Job::Export { promise } => promise.ready().is_some(),
+            };
+            if !ready {
+                i += 1;
+                continue;
             }
-            Err(e) => self.set_status(format!("[{}] {}", e.code.as_str(), e.message), true),
+            match self.jobs.swap_remove(i) {
+                Job::OpenDoc { path, promise } => {
+                    match promise.block_and_take() {
+                        Ok(doc) => {
+                            self.docs.push(doc);
+                            self.active = Some(self.docs.len() - 1);
+                            self.armed_close = None;
+                            self.preview_open = false;
+                            self.recent.retain(|p| *p != path);
+                            self.recent.insert(0, path);
+                            self.recent.truncate(8);
+                            persist_recent(&self.recent);
+                            self.set_status("File loaded", false);
+                        }
+                        Err(e) => self
+                            .set_status(format!("[{}] {}", e.code.as_str(), e.message), true),
+                    }
+                }
+                Job::Reload { path, note, promise } => {
+                    match promise.block_and_take() {
+                        Ok(doc) => {
+                            if let Some(pos) = self.docs.iter().position(|d| d.path == path) {
+                                self.docs[pos] = doc;
+                            }
+                            self.set_status(note, false);
+                        }
+                        Err(e) => self
+                            .set_status(format!("[{}] {}", e.code.as_str(), e.message), true),
+                    }
+                }
+                Job::Save { orig_path, promise } => {
+                    match promise.block_and_take() {
+                        Ok(out) => {
+                            let failed: Vec<String> = out
+                                .report
+                                .outcomes
+                                .iter()
+                                .filter(|o| o.status == metaedit_core::FieldStatus::Failed)
+                                .map(|o| {
+                                    format!(
+                                        "{} ({})",
+                                        o.key,
+                                        o.message.clone().unwrap_or_default()
+                                    )
+                                })
+                                .collect();
+                            let msg = if failed.is_empty() {
+                                match out.report.strategy {
+                                    metaedit_core::Strategy::InPlace => {
+                                        "Saved in place".to_string()
+                                    }
+                                    metaedit_core::Strategy::Copy => format!(
+                                        "In-place failed — wrote copy: {}",
+                                        out.report.output_path.display()
+                                    ),
+                                }
+                            } else {
+                                format!(
+                                    "Saved, but {} field(s) failed: {}",
+                                    failed.len(),
+                                    failed.join(", ")
+                                )
+                            };
+                            if let Ok(doc) = out.doc {
+                                if let Some(pos) =
+                                    self.docs.iter().position(|d| d.path == orig_path)
+                                {
+                                    self.docs[pos] = doc;
+                                }
+                            }
+                            self.set_status(msg, !failed.is_empty());
+                        }
+                        Err(e) => self
+                            .set_status(format!("[{}] {}", e.code.as_str(), e.message), true),
+                    }
+                }
+                Job::CmpLoad { left, promise } => {
+                    match promise.block_and_take() {
+                        Ok(side) => {
+                            if left {
+                                self.cmp_left = Some(side);
+                            } else {
+                                self.cmp_right = Some(side);
+                            }
+                            self.set_status("File loaded", false);
+                        }
+                        Err(m) => self.set_status(m, true),
+                    }
+                }
+                Job::CmpSave { left, promise } => {
+                    match promise.block_and_take() {
+                        Ok((report, insp)) => {
+                            let side =
+                                if left { &mut self.cmp_left } else { &mut self.cmp_right };
+                            if let Some(s) = side {
+                                s.insp = insp;
+                                s.path = report.output_path.clone();
+                                s.edits.clear();
+                            }
+                            let failed: Vec<String> = report
+                                .outcomes
+                                .iter()
+                                .filter(|o| o.status == metaedit_core::FieldStatus::Failed)
+                                .map(|o| o.key.clone())
+                                .collect();
+                            let (msg, err) = if failed.is_empty() {
+                                ("Saved".to_string(), false)
+                            } else {
+                                (
+                                    format!(
+                                        "Saved, {} field(s) failed: {}",
+                                        failed.len(),
+                                        failed.join(", ")
+                                    ),
+                                    true,
+                                )
+                            };
+                            self.set_status(msg, err);
+                        }
+                        Err(e) => self
+                            .set_status(format!("[{}] {}", e.code.as_str(), e.message), true),
+                    }
+                }
+                Job::Pick { purpose, promise } => {
+                    if let Some(path) = promise.block_and_take() {
+                        match purpose {
+                            PickPurpose::OpenTab => self.open_doc(path),
+                            PickPurpose::CmpLeft => self.load_compare_side(true, path),
+                            PickPurpose::CmpRight => self.load_compare_side(false, path),
+                        }
+                    }
+                }
+                Job::Export { promise } => match promise.block_and_take() {
+                    Ok(Some(out)) => {
+                        self.set_status(format!("Exported {}", out.display()), false)
+                    }
+                    Ok(None) => {}
+                    Err(e) => self.set_status(format!("export failed: {e}"), true),
+                },
+            }
         }
     }
 }
@@ -655,6 +842,21 @@ fn title_bar(app: &App, ctx: &egui::Context) {
                 .inner_margin(egui::Margin::symmetric(10, 0)),
         )
         .show(ctx, |ui| {
+            // Canonical pattern (egui custom_window_frame example): register
+            // the drag interact on the WHOLE bar rect first; the window
+            // buttons are allocated afterwards so they win clicks at their
+            // spots, while every other pixel (labels, logo, gaps) drags.
+            let bar_rect = ui.max_rect().expand2(vec2(10.0, 0.0));
+            let bar_resp =
+                ui.interact(bar_rect, egui::Id::new("titlebar_drag"), Sense::click_and_drag());
+            if bar_resp.drag_started_by(PointerButton::Primary) {
+                ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+            }
+            if bar_resp.double_clicked() {
+                let max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+                ctx.send_viewport_cmd(ViewportCommand::Maximized(!max));
+            }
+
             // hairline separator under the bar
             let sep = ui.max_rect();
             ui.painter().hline(
@@ -677,33 +879,21 @@ fn title_bar(app: &App, ctx: &egui::Context) {
                         .color(theme::TEXT_DIM),
                 );
 
-                // drag zone — everything between the label and the window
-                // buttons. Double-click toggles maximize.
-                const BTN_W: f32 = 40.0;
-                let drag_w = (ui.available_width() - BTN_W * 3.0).max(0.0);
-                let (drect, dresp) =
-                    ui.allocate_exact_size(vec2(drag_w, 34.0), Sense::click_and_drag());
-                let _ = drect;
-                if dresp.drag_started_by(PointerButton::Primary) {
-                    ctx.send_viewport_cmd(ViewportCommand::StartDrag);
-                }
-                if dresp.double_clicked() {
-                    let max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
-                    ctx.send_viewport_cmd(ViewportCommand::Maximized(!max));
-                }
-
+                // right-aligned window controls
                 let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
-                if win_btn(ui, ic::MINUS, false, "Minimize") {
-                    ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
-                }
-                let max_icon = if maximized { ic::COPY } else { ic::SQUARE };
-                let max_tip = if maximized { "Restore" } else { "Maximize" };
-                if win_btn(ui, max_icon, false, max_tip) {
-                    ctx.send_viewport_cmd(ViewportCommand::Maximized(!maximized));
-                }
-                if win_btn(ui, ic::X, true, "Close") {
-                    ctx.send_viewport_cmd(ViewportCommand::Close);
-                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if win_btn(ui, ic::X, true, "Close") {
+                        ctx.send_viewport_cmd(ViewportCommand::Close);
+                    }
+                    let max_icon = if maximized { ic::COPY } else { ic::SQUARE };
+                    let max_tip = if maximized { "Restore" } else { "Maximize" };
+                    if win_btn(ui, max_icon, false, max_tip) {
+                        ctx.send_viewport_cmd(ViewportCommand::Maximized(!maximized));
+                    }
+                    if win_btn(ui, ic::MINUS, false, "Minimize") {
+                        ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
+                    }
+                });
             });
         });
     let _ = app;
@@ -734,65 +924,43 @@ fn win_btn(ui: &mut egui::Ui, icon: &str, danger: bool, tip: &str) -> bool {
 }
 
 /// Invisible resize strips around the window edges — borderless windows
-/// need these since the OS no longer provides frame resizing.
+/// need these since the OS no longer provides frame resizing. Pattern from
+/// egui_desktop::render_resize_handles: an Area pinned at the edge with
+/// `set_min_size` + `allocate_space`, then `ui.interact` on the allocated
+/// (relative) rect — NOT `allocate_rect` with absolute coords, which the
+/// Area's clipping rect can swallow.
 fn resize_zones(ctx: &egui::Context) {
     if ctx.input(|i| i.viewport().maximized.unwrap_or(false)) {
         return;
     }
-    let s = ctx.viewport_rect();
-    let t = 5.0; // edge thickness
-    let c = 14.0; // corner size
+    let s = ctx.content_rect();
+    if s.width() < 100.0 || s.height() < 100.0 {
+        return;
+    }
+    let t = 8.0; // edge thickness
+    let c = t * 1.5; // corner size
     use ResizeDirection as D;
     let zones = [
-        (
-            Rect::from_min_max(s.min, pos2(s.max.x, s.min.y + t)),
-            D::North,
-            CursorIcon::ResizeVertical,
-        ),
-        (
-            Rect::from_min_max(pos2(s.min.x, s.max.y - t), s.max),
-            D::South,
-            CursorIcon::ResizeVertical,
-        ),
-        (
-            Rect::from_min_max(s.min, pos2(s.min.x + t, s.max.y)),
-            D::West,
-            CursorIcon::ResizeHorizontal,
-        ),
-        (
-            Rect::from_min_max(pos2(s.max.x - t, s.min.y), s.max),
-            D::East,
-            CursorIcon::ResizeHorizontal,
-        ),
-        (
-            Rect::from_min_max(s.min, pos2(s.min.x + c, s.min.y + c)),
-            D::NorthWest,
-            CursorIcon::ResizeNwSe,
-        ),
-        (
-            Rect::from_min_max(pos2(s.max.x - c, s.min.y), pos2(s.max.x, s.min.y + c)),
-            D::NorthEast,
-            CursorIcon::ResizeNeSw,
-        ),
-        (
-            Rect::from_min_max(pos2(s.min.x, s.max.y - c), pos2(s.min.x + c, s.max.y)),
-            D::SouthWest,
-            CursorIcon::ResizeNeSw,
-        ),
-        (
-            Rect::from_min_max(pos2(s.max.x - c, s.max.y - c), s.max),
-            D::SouthEast,
-            CursorIcon::ResizeNwSe,
-        ),
+        // (pos, size, cursor, direction)
+        (s.min, vec2(s.width(), t), CursorIcon::ResizeVertical, D::North),
+        (pos2(s.min.x, s.max.y - t), vec2(s.width(), t), CursorIcon::ResizeVertical, D::South),
+        (s.min, vec2(t, s.height()), CursorIcon::ResizeHorizontal, D::West),
+        (pos2(s.max.x - t, s.min.y), vec2(t, s.height()), CursorIcon::ResizeHorizontal, D::East),
+        (s.min, vec2(c, c), CursorIcon::ResizeNwSe, D::NorthWest),
+        (pos2(s.max.x - c, s.min.y), vec2(c, c), CursorIcon::ResizeNeSw, D::NorthEast),
+        (pos2(s.min.x, s.max.y - c), vec2(c, c), CursorIcon::ResizeNeSw, D::SouthWest),
+        (s.max - vec2(c, c), vec2(c, c), CursorIcon::ResizeNwSe, D::SouthEast),
     ];
-    for (rect, dir, cursor) in zones {
-        Area::new(egui::Id::new(("winresize", dir as u8)))
-            .order(Order::Foreground)
-            .interactable(true)
-            .fixed_pos(rect.min)
+    for (i, (pos, size, cursor, dir)) in zones.into_iter().enumerate() {
+        // Default Order — above panels, below Foreground popups/menus.
+        Area::new(egui::Id::new(("winresize", i)))
+            .fixed_pos(pos)
             .show(ctx, |ui| {
-                let resp = ui.allocate_rect(rect, Sense::click_and_drag());
-                if resp.hovered() || resp.dragged() {
+                ui.set_min_size(size);
+                let (_id, allocated) = ui.allocate_space(size);
+                let resp =
+                    ui.interact(allocated, egui::Id::new(("winresize_h", i)), Sense::click_and_drag());
+                if resp.hovered() {
                     ctx.set_cursor_icon(cursor);
                 }
                 if resp.drag_started_by(PointerButton::Primary) {
@@ -1254,18 +1422,52 @@ fn field_row(ui: &mut egui::Ui, f: &MetaField, doc: &mut Document) {
                 .edits
                 .entry(f.key.clone())
                 .or_insert_with(|| f.value.clone().unwrap_or_default());
-            let resp = ui.add(
-                egui::TextEdit::singleline(text)
-                    .desired_width(300.0)
-                    .font(egui::TextStyle::Monospace)
-                    .text_color(if is_removed { theme::TEXT_DIM } else { theme::TEXT })
-                    .hint_text(f.example.clone().unwrap_or_default()),
-            );
-            if resp.changed() {
-                doc.removed.remove(&f.key);
-            }
-            if resp.hovered() && f.description.is_some() {
-                resp.on_hover_text(f.description.clone().unwrap());
+            match f.value_kind {
+                metaedit_core::ValueKind::Boolean => {
+                    let mut v = matches!(text.trim(), "true" | "1" | "yes" | "on");
+                    let resp = ui.checkbox(&mut v, "");
+                    if resp.changed() {
+                        *text = v.to_string();
+                        doc.removed.remove(&f.key);
+                    }
+                    ui.label(
+                        RichText::new(if v { "true" } else { "false" })
+                            .size(11.5)
+                            .color(theme::TEXT_DIM)
+                            .monospace(),
+                    );
+                }
+                metaedit_core::ValueKind::Raw => {
+                    let resp = ui.add(
+                        egui::TextEdit::multiline(text)
+                            .desired_width(340.0)
+                            .desired_rows(4)
+                            .font(egui::TextStyle::Monospace)
+                            .text_color(if is_removed { theme::TEXT_DIM } else { theme::TEXT })
+                            .hint_text(f.example.clone().unwrap_or_default()),
+                    );
+                    if resp.changed() {
+                        doc.removed.remove(&f.key);
+                    }
+                    if resp.hovered() && f.description.is_some() {
+                        resp.on_hover_text(f.description.clone().unwrap());
+                    }
+                }
+                _ => {
+                    let resp = ui.add(
+                        egui::TextEdit::singleline(text)
+                            .desired_width(300.0)
+                            .font(egui::TextStyle::Monospace)
+                            .text_color(if is_removed { theme::TEXT_DIM } else { theme::TEXT })
+                            .hint_text(f.example.clone().unwrap_or_default()),
+                    );
+                    if resp.changed() {
+                        doc.removed.remove(&f.key);
+                    }
+                    if resp.hovered() && f.description.is_some() {
+                        resp.on_hover_text(f.description.clone().unwrap());
+                    }
+                }
             }
             if f.value_kind == metaedit_core::ValueKind::DateTime
                 && ui
@@ -1590,23 +1792,7 @@ fn compare_view(ui: &mut egui::Ui, app: &mut App) {
 
     for action in actions {
         match action {
-            CmpAction::Open(left) => {
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter(
-                "All supported",
-                &[
-                    "jpg", "jpeg", "png", "webp", "tif", "tiff", "gif", "pdf", "mp3", "flac",
-                    "ogg", "opus", "m4a", "wav", "mp4", "m4v", "mov", "mkv", "webm", "avi", "docx",
-                    "xlsx", "pptx", "odt", "ods", "odp", "epub", "zip", "rar", "7z", "exe", "dll",
-                    "ttf", "otf", "ttc", "svg",
-                ],
-            )
-                    .add_filter("All files", &["*"])
-                    .pick_file()
-                {
-                    app.load_compare_side(left, path);
-                }
-            }
+            CmpAction::Open(left) => app.pick_compare_file(left),
             CmpAction::Close(left) => {
                 if left {
                     app.cmp_left = None;
@@ -2126,6 +2312,16 @@ fn status_bar(app: &mut App, ctx: &egui::Context) {
         .frame(Frame::new().fill(theme::BG_PANEL).inner_margin(egui::Margin::symmetric(18, 8)))
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
+                // in-flight background work indicator
+                if !app.jobs.is_empty() {
+                    ui.add(egui::Spinner::new().size(12.0).color(theme::ACCENT));
+                    ui.label(
+                        RichText::new(format!("{} working", app.jobs.len()))
+                            .size(11.0)
+                            .color(theme::TEXT_DIM),
+                    );
+                    ui.separator();
+                }
                 // Expire non-error messages after ~7s with a fade-out.
                 if let Some((_msg, is_err, since)) = &app.status {
                     let elapsed = since.elapsed().as_secs_f32();
@@ -2170,6 +2366,17 @@ fn status_bar(app: &mut App, ctx: &egui::Context) {
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // fold in finished background jobs first so the frame draws fresh
+        self.poll_jobs(ctx);
+
+        // Windows 11 DWM quirk: restoring a borderless window from maximized
+        // can leave a stale swapchain frame — repaint on the transition.
+        let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+        if maximized != self.was_maximized {
+            self.was_maximized = maximized;
+            ctx.request_repaint();
+        }
+
         // drag & drop — in compare mode the drop position picks the side,
         // otherwise each dropped file becomes (or focuses) a tab
         let dropped = ctx.input(|i| i.raw.dropped_files.clone());

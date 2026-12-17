@@ -415,11 +415,169 @@ fn computed_fields_are_read_only() {
 
     let err = apply_edits(
         &file,
-        &[FieldEdit { key: "image.width".into(), value: Some("999".into()) }],
+        &[FieldEdit { key: "image.megapixels".into(), value: Some("99".into()) }],
         &EditOptions::default(),
     )
     .unwrap_err();
     assert_eq!(err.code, metaedit_core::ErrorCode::FieldNotWritable);
+}
+
+// ---------------------------------------------------------------------------
+// writable computed fields: file.* ops, xmp.packet, image resize
+// ---------------------------------------------------------------------------
+
+#[test]
+fn file_rename_ext_and_readonly() {
+    let dir = workdir("fileops");
+    let file = dir.join("original.png");
+    std::fs::write(&file, png_bytes()).unwrap();
+
+    let report = set(
+        &file,
+        vec![
+            FieldEdit { key: "file.name".into(), value: Some("renamed.png".into()) },
+            FieldEdit { key: "file.readonly".into(), value: Some("true".into()) },
+        ],
+    );
+    let renamed = dir.join("renamed.png");
+    assert_eq!(report.output_path, renamed);
+    assert!(report.ok(), "outcomes: {:?}", report.outcomes);
+    assert!(!file.exists() && renamed.exists());
+
+    let insp = inspect(&renamed).unwrap();
+    assert_eq!(field(&insp, "file.name"), Some("renamed.png"));
+    assert_eq!(field(&insp, "file.readonly"), Some("true"));
+
+    // extension change renames too; clear the flag while we're here
+    let report = set(
+        &renamed,
+        vec![
+            FieldEdit { key: "file.extension".into(), value: Some("jpeg".into()) },
+            FieldEdit { key: "file.readonly".into(), value: Some("false".into()) },
+        ],
+    );
+    let with_ext = dir.join("renamed.jpeg");
+    assert_eq!(report.output_path, with_ext);
+    assert!(with_ext.exists());
+    // cleanup so the temp dir can be removed on Windows
+    let mut perm = std::fs::metadata(&with_ext).unwrap().permissions();
+    perm.set_readonly(false);
+    std::fs::set_permissions(&with_ext, perm).unwrap();
+
+    // a path-separator name is rejected, not executed
+    let report = set(
+        &with_ext,
+        vec![FieldEdit { key: "file.name".into(), value: Some("../evil.png".into()) }],
+    );
+    assert!(report
+        .outcomes
+        .iter()
+        .any(|o| o.key == "file.name" && o.status == FieldStatus::Failed));
+    assert!(with_ext.exists());
+}
+
+#[test]
+fn file_size_bytes_resize() {
+    let dir = workdir("filesize");
+    let file = dir.join("blob.bin");
+    std::fs::write(&file, b"0123456789").unwrap();
+
+    let report = set(
+        &file,
+        vec![FieldEdit { key: "file.size_bytes".into(), value: Some("4".into()) }],
+    );
+    assert!(report.ok(), "outcomes: {:?}", report.outcomes);
+    assert_eq!(std::fs::metadata(&file).unwrap().len(), 4);
+
+    let report = set(
+        &file,
+        vec![FieldEdit { key: "file.size_bytes".into(), value: Some("8".into()) }],
+    );
+    assert!(report.ok());
+    let bytes = std::fs::read(&file).unwrap();
+    assert_eq!(bytes, b"0123\0\0\0\0");
+}
+
+const XMP_SAMPLE: &str =
+    "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF/></x:xmpmeta>";
+
+#[test]
+fn xmp_packet_jpeg_roundtrip() {
+    let dir = workdir("xmpjpg");
+    let file = dir.join("photo.jpg");
+    std::fs::write(&file, jpeg_bytes()).unwrap();
+
+    let report = set(
+        &file,
+        vec![FieldEdit { key: "xmp.packet".into(), value: Some(XMP_SAMPLE.into()) }],
+    );
+    assert!(report.ok(), "outcomes: {:?}", report.outcomes);
+    let insp = inspect(&file).unwrap();
+    assert_eq!(field(&insp, "xmp.packet"), Some(XMP_SAMPLE));
+
+    // removal strips the APP1 XMP segment again
+    let report = set(&file, vec![FieldEdit { key: "xmp.packet".into(), value: None }]);
+    assert!(report.ok());
+    let insp = inspect(&file).unwrap();
+    assert_eq!(field(&insp, "xmp.packet"), None);
+    // the file still parses as JPEG
+    assert_eq!(field(&insp, "image.width"), Some("2"));
+}
+
+#[test]
+fn xmp_packet_png_and_pdf() {
+    let dir = workdir("xmppngpdf");
+
+    let png = dir.join("render.png");
+    std::fs::write(&png, png_bytes()).unwrap();
+    let report = set(
+        &png,
+        vec![FieldEdit { key: "xmp.packet".into(), value: Some(XMP_SAMPLE.into()) }],
+    );
+    assert!(report.ok(), "outcomes: {:?}", report.outcomes);
+    let insp = inspect(&png).unwrap();
+    assert_eq!(field(&insp, "xmp.packet"), Some(XMP_SAMPLE));
+
+    let pdf = dir.join("doc.pdf");
+    std::fs::write(&pdf, pdf_bytes()).unwrap();
+    let report = set(
+        &pdf,
+        vec![FieldEdit { key: "xmp.packet".into(), value: Some(XMP_SAMPLE.into()) }],
+    );
+    assert!(report.ok(), "outcomes: {:?}", report.outcomes);
+    let insp = inspect(&pdf).unwrap();
+    assert_eq!(field(&insp, "xmp.packet"), Some(XMP_SAMPLE));
+    // removal drops the catalog Metadata entry
+    let report = set(&pdf, vec![FieldEdit { key: "xmp.packet".into(), value: None }]);
+    assert!(report.ok());
+    assert_eq!(field(&inspect(&pdf).unwrap(), "xmp.packet"), None);
+}
+
+#[test]
+fn png_resize_reencodes() {
+    let dir = workdir("resize");
+    let file = dir.join("tiny.png");
+    std::fs::write(&file, png_bytes()).unwrap(); // 1x1
+
+    let report = set(
+        &file,
+        vec![FieldEdit { key: "image.width".into(), value: Some("4".into()) }],
+    );
+    assert!(report.ok(), "outcomes: {:?}", report.outcomes);
+    let insp = inspect(&file).unwrap();
+    // aspect preserved when height is unset: 1x1 -> 4x4
+    assert_eq!(field(&insp, "image.width"), Some("4"));
+    assert_eq!(field(&insp, "image.height"), Some("4"));
+
+    // broken/dirty values land as failed outcomes, not hard errors
+    let report = set(
+        &file,
+        vec![FieldEdit { key: "image.width".into(), value: Some("banana".into()) }],
+    );
+    assert!(report
+        .outcomes
+        .iter()
+        .any(|o| o.key == "image.width" && o.status == FieldStatus::Failed));
 }
 
 // ---------------------------------------------------------------------------

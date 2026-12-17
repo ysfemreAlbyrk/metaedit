@@ -292,9 +292,15 @@ pub fn read_image(path: &Path) -> Result<ImageRead> {
     }
 
     if kind == FileKind::Png {
-        if let Ok(png) = Png::from_bytes(Bytes::from(bytes)) {
+        if let Ok(png) = Png::from_bytes(Bytes::from(bytes.clone())) {
             fields.extend(png_text::read_text(&png));
         }
+    }
+
+    // XMP packet for JPEG (APP1) and WebP (XMP chunk). PNG's packet
+    // arrives through read_text via the XML:com.adobe.xmp keyword.
+    if let Some(f) = crate::providers::xmp::read_image_xmp(kind, &bytes) {
+        fields.push(f);
     }
 
     // Fill in absent-but-writable schema fields so the UI/CLI can show them.

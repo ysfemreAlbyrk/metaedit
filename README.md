@@ -117,13 +117,14 @@ Shortcuts: `Ctrl+O` open · `Ctrl+S` save · `Ctrl+Z` undo · `Ctrl+W` close tab
 | `font.*` | ✅ | family, subfamily, copyright, designer, version… (TTF/OTF/TTC name table) |
 | `svg.*` | ✅ | title, description, dc:creator/publisher/date… |
 | `fs.*` | ✅ | modified, accessed, created (SetFileTime on Windows) |
-| `file.*` | read-only | name, size, mime_type, permissions, extension… |
-| `image.*` | read-only | width, height, bit_depth, color_type, interlace, compression |
+| `file.*` | mixed | name/directory/extension **rename & move** the file; readonly toggles the attribute; size_bytes truncates/zero-extends. type/mime_type/permissions are computed |
+| `image.*` | mixed | width/height **resize and re-encode** the image (aspect kept when one side unset); bit_depth/color_type/interlace/compression are computed |
 | `pe.*` | read-only | machine, subsystem, image_type, VERSIONINFO strings… (EXE/DLL) |
-| `xmp.*` | read-only | raw XMP packet |
+| `xmp.*` | ✅ | raw XMP packet — JPEG APP1, WebP `XMP ` chunk, PNG `XML:com.adobe.xmp` iTXt, PDF catalog Metadata stream |
 
-Read-only fields are computed from the file itself (headers, OS stat) —
-they're shown and exported but can't be edited.
+Truly computed fields (mime_type, megapixels, PE headers…) are shown and
+exported but can't be edited — everything else, including former read-only
+fields like `file.name` and `image.width`, is writable.
 
 ## For AI agents
 

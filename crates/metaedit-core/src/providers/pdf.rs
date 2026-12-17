@@ -124,18 +124,17 @@ pub fn read(path: &Path) -> Result<Vec<MetaField>> {
                     .decompressed_content()
                     .unwrap_or_else(|_| stream.content.clone());
                 let xml = String::from_utf8_lossy(&content).to_string();
+                let spec = schema::field_spec("xmp.packet");
                 fields.push(MetaField {
                     key: "xmp.packet".into(),
                     namespace: "xmp".into(),
                     label: "XMP Packet".into(),
                     value: Some(xml.clone()),
                     raw: None,
-                    writable: false,
+                    writable: spec.map(|s| s.writable).unwrap_or(false),
                     value_kind: ValueKind::Raw,
-                    description: Some(
-                        "Raw XMP metadata stream (read-only for now).".into(),
-                    ),
-                    example: None,
+                    description: spec.map(|s| s.description.to_string()),
+                    example: spec.and_then(|s| s.example.map(|e| e.to_string())),
                     exif_ifd: None,
                 });
             }
@@ -231,6 +230,12 @@ pub fn apply(bytes: &[u8], edits: &[FieldEdit]) -> Result<(Vec<u8>, Vec<FieldOut
     };
 
     for edit in edits {
+        // The XMP packet lives in the catalog's Metadata stream, not in
+        // the Info dictionary — handle it separately.
+        if edit.key == "xmp.packet" {
+            outcomes.push(apply_xmp(&mut doc, edit));
+            continue;
+        }
         let Some(name) = info_key_for_field(&edit.key) else {
             outcomes.push(FieldOutcome {
                 key: edit.key.clone(),
@@ -314,4 +319,81 @@ pub fn apply(bytes: &[u8], edits: &[FieldEdit]) -> Result<(Vec<u8>, Vec<FieldOut
         MetaError::new(ErrorCode::WriteFailed, format!("cannot serialize PDF: {e}"))
     })?;
     Ok((out, outcomes))
+}
+
+/// Replace, create or remove the catalog's XMP `/Metadata` stream.
+fn apply_xmp(doc: &mut lopdf::Document, edit: &FieldEdit) -> FieldOutcome {
+    // Locate the existing Metadata stream object.
+    let existing = doc
+        .catalog()
+        .ok()
+        .and_then(|c| c.get(b"Metadata").ok())
+        .and_then(|o| match o {
+            Object::Reference(id) => Some(*id),
+            Object::Stream(_) => None, // inline stream — replaced below via dictionary path
+            _ => None,
+        });
+
+    let old = existing
+        .and_then(|id| doc.get_object(id).ok())
+        .and_then(|o| match o {
+            Object::Stream(s) => Some(
+                String::from_utf8_lossy(
+                    &s.decompressed_content().unwrap_or_else(|_| s.content.clone()),
+                )
+                .to_string(),
+            ),
+            _ => None,
+        });
+
+    match &edit.value {
+        Some(xml) => {
+            let mut dict = lopdf::Dictionary::new();
+            dict.set("Type", Object::Name(b"Metadata".to_vec()));
+            dict.set("Subtype", Object::Name(b"XML".to_vec()));
+            let stream = lopdf::Stream::new(dict, xml.clone().into_bytes());
+            let id = match existing {
+                Some(id) => {
+                    doc.objects.insert(id, Object::Stream(stream));
+                    id
+                }
+                None => {
+                    let id = doc.new_object_id();
+                    doc.objects.insert(id, Object::Stream(stream));
+                    if let Ok(catalog) = doc.catalog_mut() {
+                        catalog.set("Metadata", Object::Reference(id));
+                    }
+                    id
+                }
+            };
+            let _ = id;
+            FieldOutcome {
+                key: edit.key.clone(),
+                status: if old.as_deref() == Some(xml.as_str()) {
+                    FieldStatus::Unchanged
+                } else {
+                    FieldStatus::Applied
+                },
+                old,
+                new: edit.value.clone(),
+                message: None,
+            }
+        }
+        None => {
+            if let Ok(catalog) = doc.catalog_mut() {
+                catalog.remove(b"Metadata");
+            }
+            FieldOutcome {
+                key: edit.key.clone(),
+                status: if old.is_some() {
+                    FieldStatus::Removed
+                } else {
+                    FieldStatus::Unchanged
+                },
+                old,
+                new: None,
+                message: None,
+            }
+        }
+    }
 }

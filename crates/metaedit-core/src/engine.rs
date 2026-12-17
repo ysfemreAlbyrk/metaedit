@@ -210,10 +210,13 @@ pub fn apply_edits(path: &Path, edits: &[FieldEdit], opts: &EditOptions) -> Resu
     let kind = detect_kind(path);
     validate_edits(kind, edits)?;
 
-    let (fs, embedded): (Vec<FieldEdit>, Vec<FieldEdit>) = edits
+    let (fs, rest): (Vec<FieldEdit>, Vec<FieldEdit>) = edits
         .iter()
         .cloned()
         .partition(|e| e.key.starts_with("fs."));
+    let (file_ops, embedded): (Vec<FieldEdit>, Vec<FieldEdit>) = rest
+        .into_iter()
+        .partition(|e| e.key.starts_with("file."));
 
     let mut outcomes: Vec<FieldOutcome> = Vec::new();
     let mut new_bytes: Option<Vec<u8>> = None;
@@ -226,7 +229,7 @@ pub fn apply_edits(path: &Path, edits: &[FieldEdit], opts: &EditOptions) -> Resu
     }
 
     if opts.dry_run {
-        // Report what *would* happen, including simulated fs outcomes.
+        // Report what *would* happen, including simulated fs/file outcomes.
         let mut dry = outcomes;
         for e in &fs {
             dry.push(FieldOutcome {
@@ -239,6 +242,19 @@ pub fn apply_edits(path: &Path, edits: &[FieldEdit], opts: &EditOptions) -> Resu
                 old: fsmeta::get(path, &e.key),
                 new: e.value.clone(),
                 message: e.value.is_none().then(|| "timestamps cannot be removed".into()),
+            });
+        }
+        for e in &file_ops {
+            dry.push(FieldOutcome {
+                key: e.key.clone(),
+                status: if e.value.is_some() {
+                    FieldStatus::Applied
+                } else {
+                    FieldStatus::Failed
+                },
+                old: None,
+                new: e.value.clone(),
+                message: None,
             });
         }
         return Ok(EditReport {
@@ -313,6 +329,13 @@ pub fn apply_edits(path: &Path, edits: &[FieldEdit], opts: &EditOptions) -> Resu
         }
     }
     outcomes.extend(fs_outcomes);
+
+    // -- file.* ops on the final target (may rename/move it) ---------------
+    if !file_ops.is_empty() {
+        let (file_outcomes, final_path) = providers::sysops::apply(&output_path, &file_ops);
+        outcomes.extend(file_outcomes);
+        output_path = final_path;
+    }
 
     if opts.record_history {
         let note = if strategy == Strategy::Copy {

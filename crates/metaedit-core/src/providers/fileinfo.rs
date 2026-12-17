@@ -29,7 +29,7 @@ fn fact(key: &str, value: Option<String>) -> MetaField {
         label: spec.map(|s| s.label.to_string()).unwrap_or_else(|| key.to_string()),
         value,
         raw: None,
-        writable: false,
+        writable: spec.map(|s| s.writable).unwrap_or(false),
         value_kind: spec.map(|s| s.value_kind).unwrap_or(ValueKind::Raw),
         description: spec.map(|s| s.description.to_string()),
         example: spec.and_then(|s| s.example.map(|e| e.to_string())),
@@ -584,4 +584,118 @@ pub fn read(path: &Path, kind: FileKind) -> Vec<MetaField> {
     }
 
     out
+}
+
+// ---------------------------------------------------------------------------
+// image.* transforms — pixel resize via decode → resize → re-encode.
+// ---------------------------------------------------------------------------
+
+use crate::error::{ErrorCode, MetaError};
+use crate::model::{FieldEdit, FieldOutcome, FieldStatus};
+
+/// Encode format for a kind (container the re-encoded bytes are written as).
+fn image_format(kind: FileKind) -> Option<image::ImageFormat> {
+    Some(match kind {
+        FileKind::Jpeg => image::ImageFormat::Jpeg,
+        FileKind::Png => image::ImageFormat::Png,
+        FileKind::WebP => image::ImageFormat::WebP,
+        FileKind::Gif => image::ImageFormat::Gif,
+        FileKind::Tiff => image::ImageFormat::Tiff,
+        _ => return None,
+    })
+}
+
+/// Re-encode the image with new pixel dimensions. One dimension keeps the
+/// aspect ratio; both force an exact size. This is a pixel-level rewrite —
+/// the re-encode is lossy for JPEG/WebP and drops embedded metadata.
+pub fn resize_image(
+    kind: FileKind,
+    bytes: &[u8],
+    edits: &[FieldEdit],
+) -> crate::error::Result<(Vec<u8>, Vec<FieldOutcome>)> {
+    let mut w: Option<u32> = None;
+    let mut h: Option<u32> = None;
+    let mut outcomes: Vec<FieldOutcome> = Vec::new();
+    let mut invalid: Vec<(&FieldEdit, String)> = Vec::new();
+
+    for e in edits {
+        match e.key.as_str() {
+            "image.width" | "image.height" => {
+                let slot = if e.key == "image.width" { &mut w } else { &mut h };
+                match &e.value {
+                    None => invalid.push((e, "cannot remove image dimensions".into())),
+                    Some(v) => match v.trim().parse::<u32>() {
+                        Ok(n) if (1..=65535).contains(&n) => *slot = Some(n),
+                        _ => invalid.push((e, "must be an integer in 1..=65535".into())),
+                    },
+                }
+            }
+            _ => invalid.push((e, "not a writable image dimension".into())),
+        }
+    }
+    for (e, msg) in invalid {
+        outcomes.push(FieldOutcome {
+            key: e.key.clone(),
+            status: FieldStatus::Failed,
+            old: None,
+            new: e.value.clone(),
+            message: Some(msg),
+        });
+    }
+    if w.is_none() && h.is_none() {
+        return Ok((bytes.to_vec(), outcomes));
+    }
+
+    let img = image::load_from_memory(bytes).map_err(|e| {
+        MetaError::new(ErrorCode::ProviderFailed, format!("image decode: {e}"))
+    })?;
+    let (w0, h0) = (img.width(), img.height());
+    let (tw, th) = match (w, h) {
+        (Some(w), Some(h)) => (w, h),
+        (Some(w), None) => (w, ((h0 as u64 * w as u64) / w0 as u64).max(1) as u32),
+        (None, Some(h)) => (((w0 as u64 * h as u64) / h0 as u64).max(1) as u32, h),
+        _ => unreachable!(),
+    };
+
+    let resized = if tw == w0 && th == h0 {
+        img
+    } else if w.is_some() && h.is_some() {
+        img.resize_exact(tw, th, image::imageops::FilterType::Lanczos3)
+    } else {
+        img.resize(tw, th, image::imageops::FilterType::Lanczos3)
+    };
+
+    let format = image_format(kind).ok_or_else(|| {
+        MetaError::new(ErrorCode::UnsupportedFileType, "cannot re-encode this format")
+    })?;
+    let mut buf = std::io::Cursor::new(Vec::new());
+    resized.write_to(&mut buf, format).map_err(|e| {
+        MetaError::new(ErrorCode::WriteFailed, format!("image re-encode: {e}"))
+    })?;
+    let note = match kind {
+        FileKind::Jpeg | FileKind::WebP => {
+            "re-encoded (lossy); embedded metadata was reset".to_string()
+        }
+        _ => "re-encoded; embedded metadata was reset".to_string(),
+    };
+
+    for e in edits.iter().filter(|e| matches!(e.key.as_str(), "image.width" | "image.height")) {
+        outcomes.push(FieldOutcome {
+            key: e.key.clone(),
+            status: FieldStatus::Applied,
+            old: Some(match e.key.as_str() {
+                "image.width" => w0.to_string(),
+                _ => h0.to_string(),
+            }),
+            new: Some(
+                match e.key.as_str() {
+                    "image.width" => resized.width(),
+                    _ => resized.height(),
+                }
+                .to_string(),
+            ),
+            message: Some(note.clone()),
+        });
+    }
+    Ok((buf.into_inner(), outcomes))
 }

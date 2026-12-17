@@ -10,7 +10,9 @@ pub mod pdf;
 pub mod pe;
 pub mod png;
 pub mod svg;
+pub mod sysops;
 pub mod video;
+pub mod xmp;
 
 use crate::detect::FileKind;
 use crate::error::{ErrorCode, MetaError, Result};
@@ -60,8 +62,79 @@ pub fn apply_embedded(
     edits: &[FieldEdit],
 ) -> Result<(Vec<u8>, Vec<FieldOutcome>)> {
     match kind {
-        FileKind::Jpeg | FileKind::Png | FileKind::WebP | FileKind::Tiff => {
-            exif::apply_image(kind, bytes, edits)
+        FileKind::Jpeg | FileKind::Png | FileKind::WebP | FileKind::Tiff | FileKind::Gif => {
+            // Container-level transforms first (pixel resize re-encodes
+            // and drops embedded data), then XMP packet injection, then
+            // the regular metadata providers on the resulting bytes.
+            let (img_edits, rest): (Vec<_>, Vec<_>) = edits
+                .iter()
+                .cloned()
+                .partition(|e| e.key.starts_with("image."));
+            // xmp.packet for JPEG/WebP is segment/chunk surgery; PNG's
+            // packet flows into apply_image's text-chunk path, TIFF's
+            // fails as unwritable there.
+            let (xmp_edits, rest): (Vec<_>, Vec<_>) = rest
+                .into_iter()
+                .partition(|e| e.key == "xmp.packet" && matches!(kind, FileKind::Jpeg | FileKind::WebP));
+
+            let mut bytes_out = bytes.to_vec();
+            let mut outcomes = Vec::new();
+            if !img_edits.is_empty() {
+                match fileinfo::resize_image(kind, &bytes_out, &img_edits) {
+                    Ok((b, o)) => {
+                        bytes_out = b;
+                        outcomes.extend(o);
+                    }
+                    Err(err) => {
+                        for e in &img_edits {
+                            outcomes.push(FieldOutcome {
+                                key: e.key.clone(),
+                                status: crate::model::FieldStatus::Failed,
+                                old: None,
+                                new: e.value.clone(),
+                                message: Some(err.message.clone()),
+                            });
+                        }
+                    }
+                }
+            }
+            for e in &xmp_edits {
+                match xmp::apply_image_xmp(kind, &bytes_out, e.value.as_deref()) {
+                    Ok((b, note)) => {
+                        bytes_out = b;
+                        outcomes.push(FieldOutcome {
+                            key: e.key.clone(),
+                            status: crate::model::FieldStatus::Applied,
+                            old: None,
+                            new: e.value.clone(),
+                            message: Some(note),
+                        });
+                    }
+                    Err(err) => outcomes.push(FieldOutcome {
+                        key: e.key.clone(),
+                        status: crate::model::FieldStatus::Failed,
+                        old: None,
+                        new: e.value.clone(),
+                        message: Some(err.message),
+                    }),
+                }
+            }
+            if kind == FileKind::Gif {
+                for e in &rest {
+                    outcomes.push(FieldOutcome {
+                        key: e.key.clone(),
+                        status: crate::model::FieldStatus::Failed,
+                        old: None,
+                        new: e.value.clone(),
+                        message: Some("field is not writable for GIF files".into()),
+                    });
+                }
+            } else if !rest.is_empty() {
+                let (b, o) = exif::apply_image(kind, &bytes_out, &rest)?;
+                bytes_out = b;
+                outcomes.extend(o);
+            }
+            Ok((bytes_out, outcomes))
         }
         FileKind::Pdf => pdf::apply(bytes, edits),
         FileKind::Mp3 | FileKind::Flac | FileKind::Ogg | FileKind::M4a | FileKind::Wav => {

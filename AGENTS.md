@@ -58,18 +58,33 @@ Two frontends share `metaedit-core`.
 
 ## Conventions
 - Field keys are namespaced: `exif.*`, `png.*`, `pdf.*`, `audio.*`,
-  `video.*`, `office.*`, `epub.*`, `font.*`, `svg.*`, `fs.*` (writable);
-  `file.*`, `image.*`, `archive.*` (except zip comment), `pe.*`, `xmp.*`
-  (computed, read-only). The canonical list lives in
-  `metaedit-core/src/schema.rs::FIELDS` — extend it there, then wire
-  providers in `providers/mod.rs` + `struct_*.rs` in `structure.rs`.
+  `video.*`, `office.*`, `epub.*`, `font.*`, `svg.*`, `fs.*`, `xmp.*`
+  (writable); `file.*` (name/directory/extension/readonly/size_bytes
+  writable → `providers/sysops.rs`, the rest computed), `image.*`
+  (width/height writable → `fileinfo::resize_image`, rest computed),
+  `archive.*` (zip comment only), `pe.*` (read-only). The canonical list
+  lives in `metaedit-core/src/schema.rs::FIELDS` — extend it there, then
+  wire providers in `providers/mod.rs` + `struct_*.rs` in `structure.rs`.
+- `file.*` ops run AFTER the byte write in `apply_edits` on
+  `output_path` — they can rename/move it, so the engine returns
+  `output_path` and the GUI reopens at `report.output_path` (both save
+  and compare-save paths handle this). Name/ext values are sanitized
+  (`valid_name_piece` rejects separators and reserved chars).
+- Apply order inside `apply_embedded` for image kinds: `image.*` resize
+  (re-encode drops embedded data) → `xmp.packet` (JPEG APP1 / WebP XMP
+  chunk via `providers/xmp.rs`; PNG goes through the iTXt text path,
+  keyword `XML:com.adobe.xmp`) → exif/png_text providers. PDF's packet
+  is the catalog `/Metadata` stream, handled in `pdf::apply_xmp`.
+- GUI edit widgets branch on `f.value_kind`: Boolean → checkbox,
+  Raw → multiline TextEdit (xmp.packet is big XML), else singleline.
 - Detection is magic-first: `detect.rs` sniffs ZIP members (mimetype→epub/
   odf, docProps→office), ISOBMFF brands, EBML DocType, RIFF forms, PE
   headers, sfnt versions; `is_zip_based()` groups Office/EPUB/ZIP.
 - `file.*` = name/dir/size/type/extension/mime/permissions/readonly for
   every file; `image.*` = width/height/megapixels/bit_depth/color_type/
   interlace/compression for JPEG/PNG/WebP/TIFF/GIF — parsed from raw
-  headers in `providers/fileinfo.rs`, never from EXIF.
+  headers in `providers/fileinfo.rs`, never from EXIF. `fact()` reads
+  `writable` from the spec, so schema flips propagate automatically.
 - Providers' "absent fill" loops must only fill keys they own
   (`exif.*`/`png.*`, `pdf.*`); `engine::inspect` dedups by key before
   sorting, keeping the first (valued) occurrence.
