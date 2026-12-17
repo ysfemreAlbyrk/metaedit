@@ -116,6 +116,12 @@ enum Cmd {
         /// Do not record this mutation in file history.
         #[arg(long)]
         no_history: bool,
+        /// How edits are realized: 'content' re-encodes/resizes so the file
+        /// really becomes the value; 'patch' rewrites only the stored
+        /// declaration and leaves bytes untouched; 'auto' (default) picks
+        /// per field.
+        #[arg(long, value_name = "MODE", default_value = "auto", value_parser = ["auto", "content", "patch"])]
+        mode: String,
     },
     /// Show the modification history of a file.
     History {
@@ -335,6 +341,7 @@ struct SetArgs {
     no_copy: bool,
     dry_run: bool,
     no_history: bool,
+    mode: String,
 }
 
 fn run_set(a: SetArgs) -> Result<(metaedit_core::EditReport, i32), MetaError> {
@@ -364,11 +371,17 @@ fn run_set(a: SetArgs) -> Result<(metaedit_core::EditReport, i32), MetaError> {
             "nothing to do: pass at least one --set KEY=VALUE or --remove KEY",
         ));
     }
+    let mode = match a.mode.as_str() {
+        "content" => metaedit_core::EditMode::Content,
+        "patch" => metaedit_core::EditMode::Patch,
+        _ => metaedit_core::EditMode::Auto,
+    };
     let opts = EditOptions {
         output: a.output,
         copy_on_failure: !a.no_copy,
         dry_run: a.dry_run,
         record_history: !a.no_history,
+        mode,
     };
     let report = apply_edits(&a.file, &edits, &opts)?;
     let exit = if report.ok() { 0 } else { 4 };
@@ -507,6 +520,7 @@ fn main() -> ExitCode {
             no_copy,
             dry_run,
             no_history,
+            mode,
         } => run_set(SetArgs {
             file,
             sets,
@@ -515,6 +529,7 @@ fn main() -> ExitCode {
             no_copy,
             dry_run,
             no_history,
+            mode,
         })
         .map(|(report, code)| {
             print_report(&report, json);

@@ -51,6 +51,7 @@ self-contained HTML reference.
 metaedit inspect photo.jpg               # list all fields
 metaedit get photo.jpg exif.artist       # one value
 metaedit set photo.jpg --set exif.artist="Jane" --set fs.modified="2020-01-01 12:00:00"
+metaedit set photo.jpg -s image.width=2048 --mode patch   # rewrite the declaration only
 metaedit schema --kind jpeg              # what can I edit on this kind?
 metaedit docs                            # write metaedit-docs.html
 metaedit history photo.jpg               # every change ever made
@@ -58,6 +59,13 @@ metaedit undo photo.jpg                  # revert the last change
 metaedit restore photo.jpg <id>          # revert to any snapshot
 metaedit structure photo.png             # raw container layout
 ```
+
+**Two edit modes.** `--mode content` makes the file *become* the value —
+images re-encode to real dims, formats transcode. `--mode patch` rewrites only
+the *stored declaration* in the header (IHDR dims, mvhd duration, app.xml
+stats…) and leaves content bytes untouched, so the file reports a value it
+doesn't physically hold. `--mode auto` (default) picks per field. One honest
+exception: `file.size` can't be patched — the OS reports the real byte count.
 
 **Editing model.** metaedit edits *in place* whenever it can. When a write
 fails (locked file, unsupported layout) it falls back to writing
@@ -86,7 +94,9 @@ and undoing is itself a recorded, undoable change.
   (exif / png / pdf / audio / video / office / epub / archive / pe / font /
   svg / file / image / xmp / fs), per-field copy & "now" buttons, modified
   indicators, collapsible groups, filter, JSON copy/export, image preview
-  window, history sidebar with restore.
+  window, history sidebar with restore. The `auto | content | patch only`
+  segmented control in the toolbar selects how edits are realized (see
+  *Two edit modes* above).
 - **Compare** — load two files side by side. Unified aligned rows show the
   ordered union of both files' fields; `→`/`←` buttons push a value into the
   other side's pending edits when that field is writable there. `≠` marks

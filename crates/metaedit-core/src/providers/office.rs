@@ -332,6 +332,15 @@ fn build_fields(
             );
             values.insert("office.application", first(app, "Application"));
             values.insert("office.company", first(app, "Company"));
+            // app.xml statistics — stored declarations, often stale in
+            // real documents.
+            values.insert("office.page_count", first(app, "Pages"));
+            values.insert("office.word_count", first(app, "Words"));
+            values.insert("office.character_count", first(app, "Characters"));
+            values.insert("office.paragraph_count", first(app, "Paragraphs"));
+            values.insert("office.slide_count", first(app, "Slides"));
+            values.insert("office.line_count", first(app, "Lines"));
+            values.insert("office.total_editing_time", first(app, "TotalTime"));
         }
         Family::Odf => {
             values.insert("office.title", first(props, "dc:title"));
@@ -393,7 +402,17 @@ const CORE_WANTED: &[&str] = &[
     "dcterms:modified",
 ];
 
-const APP_WANTED: &[&str] = &["Application", "Company"];
+const APP_WANTED: &[&str] = &[
+    "Application",
+    "Company",
+    "Pages",
+    "Words",
+    "Characters",
+    "Paragraphs",
+    "Slides",
+    "Lines",
+    "TotalTime",
+];
 
 const ODF_WANTED: &[&str] = &[
     "dc:title",
@@ -713,6 +732,18 @@ const fn b(matches: &'static [&'static str], write_as: &'static str) -> Binding 
     }
 }
 
+const fn b_int(matches: &'static [&'static str], write_as: &'static str) -> Binding {
+    Binding {
+        matches,
+        drop_on_remove: &[],
+        write_as,
+        force_attr: None,
+        list: false,
+        datetime: false,
+        integer: true,
+    }
+}
+
 const fn dt(matches: &'static [&'static str], write_as: &'static str, force_attr: Option<(&'static str, &'static str)>) -> Binding {
     Binding {
         matches,
@@ -758,6 +789,13 @@ fn binding_for(family: Family, key: &str) -> Option<Binding> {
             // app.xml lives in a different package part — partitioned later.
             "office.application" => b(&["Application"], "Application"),
             "office.company" => b(&["Company"], "Company"),
+            "office.page_count" => b_int(&["Pages"], "Pages"),
+            "office.word_count" => b_int(&["Words"], "Words"),
+            "office.character_count" => b_int(&["Characters"], "Characters"),
+            "office.paragraph_count" => b_int(&["Paragraphs"], "Paragraphs"),
+            "office.slide_count" => b_int(&["Slides"], "Slides"),
+            "office.line_count" => b_int(&["Lines"], "Lines"),
+            "office.total_editing_time" => b_int(&["TotalTime"], "TotalTime"),
             _ => return None,
         },
         Family::Odf => match key {
@@ -793,7 +831,19 @@ fn binding_for(family: Family, key: &str) -> Option<Binding> {
 /// True when the key lives in `docProps/app.xml` rather than the core/meta
 /// member — only for OOXML (ODF keeps everything in meta.xml).
 fn is_app_part_field(family: Family, key: &str) -> bool {
-    family == Family::Ooxml && matches!(key, "office.application" | "office.company")
+    family == Family::Ooxml
+        && matches!(
+            key,
+            "office.application"
+                | "office.company"
+                | "office.page_count"
+                | "office.word_count"
+                | "office.character_count"
+                | "office.paragraph_count"
+                | "office.slide_count"
+                | "office.line_count"
+                | "office.total_editing_time"
+        )
 }
 
 /// Canonical display form used for old/new comparison.

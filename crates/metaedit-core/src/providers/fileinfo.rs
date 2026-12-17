@@ -894,7 +894,13 @@ pub fn transform_image(
     kind: FileKind,
     bytes: &[u8],
     edits: &[FieldEdit],
+    mode: crate::model::EditMode,
 ) -> StageOut {
+    // Patch mode pokes the stored header declaration and leaves the
+    // pixels untouched — no decode/re-encode at all.
+    if mode == crate::model::EditMode::Patch {
+        return patch_image_header(kind, bytes, edits);
+    }
     // -- stage 1: parse -------------------------------------------------------
     let mut w: Option<u32> = None;
     let mut h: Option<u32> = None;
@@ -1117,6 +1123,743 @@ pub fn transform_image(
         }
     }
     (out_bytes, outcomes)
+}
+
+// ---------------------------------------------------------------------------
+// Patch mode — poke the stored header declaration, leave the pixels alone
+// ---------------------------------------------------------------------------
+
+/// Declared (not decoded) pixel dimensions, read straight from the
+/// header — needed to resolve `image.megapixels` into w/h pokes.
+fn declared_dims(kind: FileKind, bytes: &[u8]) -> Option<(u32, u32)> {
+    match kind {
+        FileKind::Png => {
+            if bytes.len() >= 24 && &bytes[12..16] == b"IHDR" {
+                Some((
+                    u32::from_be_bytes(bytes[16..20].try_into().ok()?),
+                    u32::from_be_bytes(bytes[20..24].try_into().ok()?),
+                ))
+            } else {
+                None
+            }
+        }
+        FileKind::Jpeg => jpeg_sof(bytes).map(|s| {
+            (
+                u16::from_be_bytes(bytes[s + 7..s + 9].try_into().unwrap()) as u32,
+                u16::from_be_bytes(bytes[s + 5..s + 7].try_into().unwrap()) as u32,
+            )
+        }),
+        FileKind::Gif => {
+            if bytes.len() >= 10 && &bytes[..3] == b"GIF" {
+                Some((
+                    u16::from_le_bytes(bytes[6..8].try_into().ok()?) as u32,
+                    u16::from_le_bytes(bytes[8..10].try_into().ok()?) as u32,
+                ))
+            } else {
+                None
+            }
+        }
+        FileKind::WebP => webp_chunks(bytes)
+            .into_iter()
+            .find_map(|(off, fcc, len)| match &fcc {
+                b"VP8X" if len >= 10 => {
+                    let d = &bytes[off + 8..];
+                    Some((
+                        1 + u32::from_le_bytes([d[4], d[5], d[6], 0]),
+                        1 + u32::from_le_bytes([d[7], d[8], d[9], 0]),
+                    ))
+                }
+                _ => None,
+            }),
+        FileKind::Tiff => {
+            let le = match &bytes[..2] {
+                b"II" => true,
+                b"MM" => false,
+                _ => return None,
+            };
+            let (mut w, mut h) = (None, None);
+            for e in tiff_ifd_entries(bytes, le) {
+                let v = tiff_entry_value(bytes, &e, le)?;
+                match e.tag {
+                    256 => w = Some(v as u32),
+                    257 => h = Some(v as u32),
+                    _ => {}
+                }
+                if w.is_some() && h.is_some() {
+                    break;
+                }
+            }
+            Some((w?, h?))
+        }
+        _ => None,
+    }
+}
+
+/// Offset of the first JPEG SOFn segment start (the 0xFF byte), if any.
+fn jpeg_sof(bytes: &[u8]) -> Option<usize> {
+    if bytes.len() < 4 || bytes[0] != 0xFF || bytes[1] != 0xD8 {
+        return None;
+    }
+    let mut i = 2;
+    while i + 3 < bytes.len() {
+        if bytes[i] != 0xFF {
+            i += 1;
+            continue;
+        }
+        let marker = bytes[i + 1];
+        match marker {
+            0xD8 | 0xD9 | 0x01 | 0xD0..=0xD7 => i += 2,
+            0xDA => return None, // scan data — SOF always precedes SOS
+            0xC0..=0xCF if !matches!(marker, 0xC4 | 0xC8 | 0xCC) => return Some(i),
+            _ => {
+                let len = u16::from_be_bytes(bytes[i + 2..i + 4].try_into().ok()?) as usize;
+                if len < 2 {
+                    return None;
+                }
+                i += 2 + len;
+            }
+        }
+    }
+    None
+}
+
+/// (offset, fourcc, declared len) of each chunk in a RIFF WEBP payload.
+fn webp_chunks(bytes: &[u8]) -> Vec<(usize, [u8; 4], usize)> {
+    let mut out = Vec::new();
+    if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
+        return out;
+    }
+    let mut o = 12;
+    while o + 8 <= bytes.len() {
+        let fcc: [u8; 4] = bytes[o..o + 4].try_into().unwrap();
+        let len = u32::from_le_bytes(bytes[o + 4..o + 8].try_into().unwrap()) as usize;
+        out.push((o, fcc, len));
+        o += 8 + len + (len & 1);
+    }
+    out
+}
+
+struct TiffEntry {
+    tag: u16,
+    ty: u16,
+    count: u32,
+    /// Absolute offset of the 4-byte value-or-offset field.
+    field: usize,
+}
+
+/// First-IFD entries of a TIFF, with absolute offsets for in-place pokes.
+fn tiff_ifd_entries(bytes: &[u8], le: bool) -> Vec<TiffEntry> {
+    let rd = |r: &std::ops::Range<usize>| -> Option<Vec<u8>> {
+        bytes.get(r.clone()).map(|s| s.to_vec())
+    };
+    let u16e = |o: usize| -> Option<u16> {
+        let b = rd(&(o..o + 2))?;
+        Some(if le {
+            u16::from_le_bytes(b.try_into().unwrap())
+        } else {
+            u16::from_be_bytes(b.try_into().unwrap())
+        })
+    };
+    let u32e = |o: usize| -> Option<u32> {
+        let b = rd(&(o..o + 4))?;
+        Some(if le {
+            u32::from_le_bytes(b.try_into().unwrap())
+        } else {
+            u32::from_be_bytes(b.try_into().unwrap())
+        })
+    };
+    let Some(ifd) = u32e(4) else { return Vec::new() };
+    let ifd = ifd as usize;
+    let Some(count) = u16e(ifd) else { return Vec::new() };
+    let mut out = Vec::new();
+    for i in 0..count as usize {
+        let base = ifd + 2 + i * 12;
+        if base + 12 > bytes.len() {
+            break;
+        }
+        out.push(TiffEntry {
+            tag: u16e(base).unwrap_or(0),
+            ty: u16e(base + 2).unwrap_or(0),
+            count: u32e(base + 4).unwrap_or(0),
+            field: base + 8,
+        });
+    }
+    out
+}
+
+/// Current numeric value of a SHORT/LONG IFD entry (first element).
+fn tiff_entry_value(bytes: &[u8], e: &TiffEntry, le: bool) -> Option<u64> {
+    let width = match e.ty {
+        3 => 2,
+        4 => 4,
+        _ => return None,
+    };
+    let at = if e.count * width as u32 <= 4 {
+        e.field
+    } else {
+        let b = bytes.get(e.field..e.field + 4)?;
+        (if le {
+            u32::from_le_bytes(b.try_into().unwrap())
+        } else {
+            u32::from_be_bytes(b.try_into().unwrap())
+        }) as usize
+    };
+    let raw = bytes.get(at..at + width as usize)?;
+    Some(match width {
+        2 => (if le {
+            u16::from_le_bytes(raw.try_into().unwrap())
+        } else {
+            u16::from_be_bytes(raw.try_into().unwrap())
+        }) as u64,
+        _ => (if le {
+            u32::from_le_bytes(raw.try_into().unwrap())
+        } else {
+            u32::from_be_bytes(raw.try_into().unwrap())
+        }) as u64,
+    })
+}
+
+/// Poke `val` into a SHORT/LONG IFD entry (inline when it fits, else into
+/// the pointed-to array — all `count` elements get the same value).
+fn tiff_poke(out: &mut Vec<u8>, e: &TiffEntry, le: bool, val: u64) -> bool {
+    let width = match e.ty {
+        3 => 2usize,
+        4 => 4usize,
+        _ => return false,
+    };
+    let wr = |buf: &mut Vec<u8>, at: usize, v: u64| {
+        if at + width > buf.len() {
+            return false;
+        }
+        match (width, le) {
+            (2, true) => buf[at..at + 2].copy_from_slice(&(v as u16).to_le_bytes()),
+            (2, false) => buf[at..at + 2].copy_from_slice(&(v as u16).to_be_bytes()),
+            (_, true) => buf[at..at + 4].copy_from_slice(&(v as u32).to_le_bytes()),
+            _ => buf[at..at + 4].copy_from_slice(&(v as u32).to_be_bytes()),
+        }
+        true
+    };
+    if e.count * width as u32 <= 4 {
+        return wr(out, e.field, val);
+    }
+    let Some(b) = out.get(e.field..e.field + 4) else { return false };
+    let base = (if le {
+        u32::from_le_bytes(b.try_into().unwrap())
+    } else {
+        u32::from_be_bytes(b.try_into().unwrap())
+    }) as usize;
+    let mut ok = false;
+    for i in 0..e.count as usize {
+        ok |= wr(out, base + i * width, val);
+    }
+    ok
+}
+
+/// Named TIFF compression tag values (`image.compression` patch input).
+fn parse_tiff_compression(v: &str) -> Option<u32> {
+    let s = v.trim().to_ascii_lowercase();
+    if let Ok(n) = s.parse::<u32>() {
+        return Some(n);
+    }
+    Some(match s.as_str() {
+        "none" | "uncompressed" | "raw" => 1,
+        "ccitt" | "g3" | "fax" => 3,
+        "g4" => 4,
+        "lzw" => 5,
+        "ojpeg" => 6,
+        "jpeg" => 7,
+        "deflate" | "zip" | "adobe-deflate" => 8,
+        "packbits" => 32773,
+        _ => return None,
+    })
+}
+
+/// Named TIFF photometric values (`image.color_type` patch input).
+fn parse_tiff_photometric(t: ColorTarget) -> u32 {
+    match t {
+        ColorTarget::Gray | ColorTarget::GrayAlpha => 1, // BlackIsZero
+        ColorTarget::Rgb | ColorTarget::Rgba => 2,
+        ColorTarget::Indexed => 3,
+    }
+}
+
+/// PNG `color_type` byte for a ColorTarget.
+fn png_color_byte(t: ColorTarget) -> u8 {
+    match t {
+        ColorTarget::Gray => 0,
+        ColorTarget::Rgb => 2,
+        ColorTarget::Indexed => 3,
+        ColorTarget::GrayAlpha => 4,
+        ColorTarget::Rgba => 6,
+    }
+}
+
+const PATCH_NOTE: &str =
+    "declaration patched in place — pixel data untouched; readers trusting the header \
+     report the new value, strict decoders may flag the mismatch";
+
+/// Patch-mode realization for `image.*`: overwrite the stored header
+/// declaration (IHDR / SOF / LSD / IFD / VP8X-VP8L / BMP-IFD fields)
+/// without touching the pixel bitstream. Byte length never changes —
+/// the file *claims* to be what the edit says.
+pub fn patch_image_header(kind: FileKind, bytes: &[u8], edits: &[FieldEdit]) -> StageOut {
+    let mut out = bytes.to_vec();
+    let mut outcomes: Vec<FieldOutcome> = Vec::new();
+
+    // -- resolve requested values --------------------------------------------
+    let mut w: Option<u32> = None;
+    let mut h: Option<u32> = None;
+    let mut mp: Option<f64> = None;
+    let mut bit: Option<u8> = None;
+    let mut color: Option<ColorTarget> = None;
+    let mut interlace: Option<bool> = None;
+    let mut compress: Option<u32> = None;
+    let mut compress_raw = false;
+
+    for e in edits {
+        let Some(v) = e.value.as_deref() else {
+            outcomes.push(fail_outcome(e, "cannot remove a declared property"));
+            continue;
+        };
+        match e.key.as_str() {
+            "image.width" | "image.height" => {
+                let slot = if e.key == "image.width" { &mut w } else { &mut h };
+                match v.trim().parse::<u32>() {
+                    Ok(n) if n >= 1 => *slot = Some(n),
+                    _ => outcomes.push(fail_outcome(e, "must be a positive integer")),
+                }
+            }
+            "image.megapixels" => match v.trim().parse::<f64>() {
+                Ok(n) if n > 0.0 => mp = Some(n),
+                _ => outcomes.push(fail_outcome(e, "must be a positive number")),
+            },
+            "image.bit_depth" => match v.trim().parse::<u8>() {
+                Ok(n) if (1..=16).contains(&n) => bit = Some(n),
+                _ => outcomes.push(fail_outcome(e, "declared bit depth must be 1..=16")),
+            },
+            "image.color_type" => match parse_color_target(v) {
+                Some(c) => color = Some(c),
+                None => outcomes.push(fail_outcome(
+                    e,
+                    "supported: grayscale, grayscale + alpha, rgb, rgba, indexed",
+                )),
+            },
+            "image.interlace" => match parse_interlace(v) {
+                Some(i) => interlace = Some(i),
+                None => outcomes.push(fail_outcome(
+                    e,
+                    "supported: interlaced/progressive, non-interlaced/baseline",
+                )),
+            },
+            "image.compression" => {
+                if let Some(n) = parse_tiff_compression(v) {
+                    compress = Some(n);
+                    compress_raw = true;
+                } else {
+                    outcomes.push(fail_outcome(
+                        e,
+                        "patchable values: none, lzw, jpeg, deflate, packbits or a tag number",
+                    ));
+                }
+            }
+            _ => outcomes.push(fail_outcome(e, "not a writable image field")),
+        }
+    }
+
+    // megapixels → derive the w/h lie from the declared aspect
+    if let Some(m) = mp {
+        match declared_dims(kind, bytes) {
+            Some((dw, dh)) if dw > 0 && dh > 0 => {
+                let scale = ((m * 1_000_000.0) / (dw as f64 * dh as f64)).sqrt();
+                if w.is_none() {
+                    w = Some(((dw as f64 * scale).round().max(1.0)) as u32);
+                }
+                if h.is_none() {
+                    h = Some(((dh as f64 * scale).round().max(1.0)) as u32);
+                }
+            }
+            _ => outcomes.extend(
+                edits
+                    .iter()
+                    .filter(|e| e.key == "image.megapixels")
+                    .map(|e| fail_outcome(e, "cannot read declared dimensions")),
+            ),
+        }
+    }
+
+    let (dw, dh) = declared_dims(kind, bytes).unwrap_or((0, 0));
+    macro_rules! mark {
+        ($e:expr, $old:expr) => {
+            outcomes.push(FieldOutcome {
+                key: $e.key.clone(),
+                status: FieldStatus::Applied,
+                old: $old,
+                new: $e.value.clone(),
+                message: Some(PATCH_NOTE.into()),
+            })
+        };
+    }
+
+    match kind {
+        FileKind::Png => {
+            let ihdr_ok = out.len() >= 33 && &out[12..16] == b"IHDR";
+            if !ihdr_ok {
+                for e in edits {
+                    if outcomes.iter().all(|o| o.key != e.key) {
+                        outcomes.push(fail_outcome(e, "no IHDR chunk at expected offset"));
+                    }
+                }
+                return (bytes.to_vec(), outcomes);
+            }
+            if let Some(v) = w {
+                out[16..20].copy_from_slice(&v.to_be_bytes());
+            }
+            if let Some(v) = h {
+                out[20..24].copy_from_slice(&v.to_be_bytes());
+            }
+            if let Some(v) = bit {
+                out[24] = v;
+            }
+            if let Some(c) = color {
+                out[25] = png_color_byte(c);
+            }
+            if let Some(i) = interlace {
+                out[28] = u8::from(i);
+            }
+            // IHDR is CRC-protected — a stale CRC makes the lie detectable
+            // (and the file invalid) even to tolerant readers.
+            let mut hasher = crc32fast::Hasher::new();
+            hasher.update(&out[12..29]);
+            let crc = hasher.finalize();
+            out[29..33].copy_from_slice(&crc.to_be_bytes());
+            for e in edits {
+                if outcomes.iter().all(|o| o.key != e.key) {
+                    let old = match e.key.as_str() {
+                        "image.width" => Some(dw.to_string()),
+                        "image.height" => Some(dh.to_string()),
+                        "image.bit_depth" => Some(bytes[24].to_string()),
+                        "image.color_type" => Some(bytes[25].to_string()),
+                        "image.interlace" => Some(bytes[28].to_string()),
+                        _ => None,
+                    };
+                    match e.key.as_str() {
+                        "image.compression" => outcomes.push(fail_outcome(
+                            e,
+                            "PNG stores only 'deflate (zlib)' — the method byte has no legal \
+                             alternative to declare",
+                        )),
+                        _ => mark!(e, old),
+                    }
+                }
+            }
+        }
+        FileKind::Jpeg => {
+            let Some(sof) = jpeg_sof(bytes) else {
+                for e in edits {
+                    if outcomes.iter().all(|o| o.key != e.key) {
+                        outcomes.push(fail_outcome(e, "no SOF segment found"));
+                    }
+                }
+                return (bytes.to_vec(), outcomes);
+            };
+            if let Some(v) = h {
+                out[sof + 5..sof + 7].copy_from_slice(&(v as u16).to_be_bytes());
+            }
+            if let Some(v) = w {
+                out[sof + 7..sof + 9].copy_from_slice(&(v as u16).to_be_bytes());
+            }
+            if let Some(v) = bit {
+                out[sof + 4] = v;
+            }
+            let old_marker = bytes[sof + 1];
+            if let Some(prog) = interlace {
+                out[sof + 1] = if prog { 0xC2 } else { 0xC0 };
+            }
+            for e in edits {
+                if outcomes.iter().all(|o| o.key != e.key) {
+                    let old = match e.key.as_str() {
+                        "image.width" => Some(dw.to_string()),
+                        "image.height" => Some(dh.to_string()),
+                        "image.bit_depth" => Some(bytes[sof + 4].to_string()),
+                        "image.interlace" => {
+                            Some(if old_marker == 0xC2 { "Progressive" } else { "Non-Interlaced" }.into())
+                        }
+                        _ => None,
+                    };
+                    match e.key.as_str() {
+                        "image.color_type" => outcomes.push(fail_outcome(
+                            e,
+                            "JPEG color space is the SOF component count — structural, not a \
+                             standalone declaration",
+                        )),
+                        "image.compression" => outcomes.push(fail_outcome(
+                            e,
+                            "JPEG stores no compression/quality field — it's inherent to the \
+                             entropy-coded scan",
+                        )),
+                        _ => mark!(e, old),
+                    }
+                }
+            }
+        }
+        FileKind::Gif => {
+            if let Some(v) = w {
+                out[6..8].copy_from_slice(&(v as u16).to_le_bytes());
+            }
+            if let Some(v) = h {
+                out[8..10].copy_from_slice(&(v as u16).to_le_bytes());
+            }
+            let packed = out[10];
+            if let Some(v) = bit {
+                // Color-resolution bits are bd-1 in the low 3 bits.
+                out[10] = (packed & !0x07) | (v.saturating_sub(1) & 0x07);
+            }
+            let mut interlace_poked = false;
+            if let Some(il) = interlace {
+                // Walk blocks to the first image descriptor (0x2C);
+                // interlace is bit 6 of its packed field.
+                let gct = if out[10] & 0x80 != 0 {
+                    3usize << ((out[10] & 0x07) + 1)
+                } else {
+                    0
+                };
+                let mut p = 13 + gct;
+                while p + 1 < out.len() {
+                    match out[p] {
+                        0x2C => {
+                            if p + 9 < out.len() {
+                                if il {
+                                    out[p + 9] |= 0x40;
+                                } else {
+                                    out[p + 9] &= !0x40;
+                                }
+                                interlace_poked = true;
+                            }
+                            break;
+                        }
+                        0x21 => {
+                            // extension: label byte + sub-blocks
+                            let mut q = p + 2;
+                            while let Some(&n) = out.get(q) {
+                                if n == 0 {
+                                    break;
+                                }
+                                q += 1 + n as usize;
+                            }
+                            p = q + 1;
+                        }
+                        _ => break,
+                    }
+                }
+            }
+            for e in edits {
+                if outcomes.iter().all(|o| o.key != e.key) {
+                    let old = match e.key.as_str() {
+                        "image.width" => Some(dw.to_string()),
+                        "image.height" => Some(dh.to_string()),
+                        _ => None,
+                    };
+                    match e.key.as_str() {
+                        "image.color_type" | "image.compression" => outcomes.push(fail_outcome(
+                            e,
+                            "GIF is always indexed/LZW — inherent to the format, nothing stored \
+                             to override",
+                        )),
+                        "image.interlace" if interlace.is_some() && !interlace_poked => outcomes
+                            .push(fail_outcome(e, "first image descriptor not found")),
+                        _ => mark!(e, old),
+                    }
+                }
+            }
+        }
+        FileKind::Tiff => {
+            let le = match &bytes[..2] {
+                b"II" => true,
+                b"MM" => false,
+                _ => {
+                    for e in edits {
+                        if outcomes.iter().all(|o| o.key != e.key) {
+                            outcomes.push(fail_outcome(e, "not a TIFF byte order"));
+                        }
+                    }
+                    return (bytes.to_vec(), outcomes);
+                }
+            };
+            let entries = tiff_ifd_entries(bytes, le);
+            let poke_tag = |out: &mut Vec<u8>, tag: u16, val: u64| -> bool {
+                match entries.iter().find(|e| e.tag == tag) {
+                    Some(e) => tiff_poke(out, e, le, val),
+                    None => false,
+                }
+            };
+            let mut poked: Vec<&'static str> = Vec::new();
+            if let Some(v) = w {
+                if poke_tag(&mut out, 256, v as u64) {
+                    poked.push("image.width");
+                }
+            }
+            if let Some(v) = h {
+                if poke_tag(&mut out, 257, v as u64) {
+                    poked.push("image.height");
+                }
+            }
+            if let Some(v) = bit {
+                if poke_tag(&mut out, 258, v as u64) {
+                    poked.push("image.bit_depth");
+                }
+            }
+            if let Some(v) = compress {
+                if compress_raw && poke_tag(&mut out, 259, v as u64) {
+                    poked.push("image.compression");
+                }
+            }
+            if let Some(c) = color {
+                if poke_tag(&mut out, 262, parse_tiff_photometric(c) as u64) {
+                    poked.push("image.color_type");
+                }
+            }
+            for e in edits {
+                if outcomes.iter().all(|o| o.key != e.key) {
+                    let old = match e.key.as_str() {
+                        "image.width" => Some(dw.to_string()),
+                        "image.height" => Some(dh.to_string()),
+                        _ => None,
+                    };
+                    if e.key == "image.interlace" {
+                        outcomes.push(fail_outcome(
+                            e,
+                            "TIFF has no interlace declaration — scan order is implicit",
+                        ));
+                    } else if poked.contains(&e.key.as_str()) {
+                        mark!(e, old);
+                    } else {
+                        outcomes.push(fail_outcome(e, "matching IFD tag not found"));
+                    }
+                }
+            }
+        }
+        FileKind::WebP => {
+            let chunks = webp_chunks(bytes);
+            let mut dims_poked = false;
+            let mut srcs = Vec::new();
+            for (off, fcc, len) in &chunks {
+                let d = off + 8;
+                match fcc {
+                    b"VP8X" if *len >= 10 && d + 10 <= out.len() => {
+                        if let Some(v) = w {
+                            let m = v.saturating_sub(1);
+                            out[d + 4..d + 7]
+                                .copy_from_slice(&m.to_le_bytes()[..3]);
+                        }
+                        if let Some(v) = h {
+                            let m = v.saturating_sub(1);
+                            out[d + 7..d + 10]
+                                .copy_from_slice(&m.to_le_bytes()[..3]);
+                        }
+                        if w.is_some() || h.is_some() {
+                            dims_poked = true;
+                            srcs.push("VP8X canvas");
+                        }
+                    }
+                    b"VP8 " if *len >= 10 && d + 10 <= out.len() => {
+                        if out[d + 3..d + 6] == [0x9D, 0x01, 0x2A] {
+                            if let Some(v) = w {
+                                let cur = u16::from_le_bytes(
+                                    out[d + 6..d + 8].try_into().unwrap(),
+                                ) & 0xC000;
+                                out[d + 6..d + 8].copy_from_slice(
+                                    &(cur | (v as u16 & 0x3FFF)).to_le_bytes(),
+                                );
+                            }
+                            if let Some(v) = h {
+                                let cur = u16::from_le_bytes(
+                                    out[d + 8..d + 10].try_into().unwrap(),
+                                ) & 0xC000;
+                                out[d + 8..d + 10].copy_from_slice(
+                                    &(cur | (v as u16 & 0x3FFF)).to_le_bytes(),
+                                );
+                            }
+                            if w.is_some() || h.is_some() {
+                                dims_poked = true;
+                                srcs.push("VP8 frame header");
+                            }
+                        }
+                    }
+                    b"VP8L"
+                        if *len >= 5
+                            && d + 5 <= out.len()
+                            && out[d] == 0x2F
+                            && (w.is_some() || h.is_some()) =>
+                    {
+                        {
+                            let cur = u32::from_le_bytes(
+                                out[d + 1..d + 5].try_into().unwrap(),
+                            );
+                            let mut v = cur & 0xF000_0000;
+                            if let Some(x) = w {
+                                v |= x.saturating_sub(1) & 0x3FFF;
+                            } else {
+                                v |= cur & 0x3FFF;
+                            }
+                            if let Some(y) = h {
+                                v |= (y.saturating_sub(1) & 0x3FFF) << 14;
+                            } else {
+                                v |= cur & (0x3FFF << 14);
+                            }
+                            out[d + 1..d + 5].copy_from_slice(&v.to_le_bytes());
+                            dims_poked = true;
+                            srcs.push("VP8L header");
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let src_note = if srcs.is_empty() {
+                PATCH_NOTE.to_string()
+            } else {
+                format!("{PATCH_NOTE} (patched: {})", srcs.join(" + "))
+            };
+            for e in edits {
+                if outcomes.iter().all(|o| o.key != e.key) {
+                    let old = match e.key.as_str() {
+                        "image.width" => Some(dw.to_string()),
+                        "image.height" => Some(dh.to_string()),
+                        _ => None,
+                    };
+                    match e.key.as_str() {
+                        "image.width" | "image.height" | "image.megapixels"
+                            if !dims_poked =>
+                        {
+                            outcomes.push(fail_outcome(
+                                e,
+                                "no VP8X/VP8/VP8L dimension fields found",
+                            ));
+                        }
+                        "image.width" | "image.height" | "image.megapixels" => outcomes
+                            .push(FieldOutcome {
+                                key: e.key.clone(),
+                                status: FieldStatus::Applied,
+                                old,
+                                new: e.value.clone(),
+                                message: Some(src_note.clone()),
+                            }),
+                        _ => outcomes.push(fail_outcome(
+                            e,
+                            "WebP declares no such property — only dimensions live in the header",
+                        )),
+                    }
+                }
+            }
+        }
+        _ => {
+            for e in edits {
+                if outcomes.iter().all(|o| o.key != e.key) {
+                    outcomes.push(fail_outcome(e, "no patchable header for this format"));
+                }
+            }
+        }
+    }
+    (out, outcomes)
 }
 
 /// Encode candidates for shrinking to `target`, biggest-quality first.

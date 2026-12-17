@@ -363,8 +363,8 @@ fn font_name_table_rewrite() {
     // whole-font checksum must still satisfy 0xB1B0AFBA
     assert_eq!(sfnt_checksum(&bytes, false), 0xB1B0AFBA);
 
-    // a non-name-table field stays read-only
-    let err = apply_edits(
+    // units_per_em is a stored head field — pokes without touching glyphs
+    let report = apply_edits(
         &file,
         &[FieldEdit {
             key: "font.units_per_em".into(),
@@ -372,8 +372,13 @@ fn font_name_table_rewrite() {
         }],
         &EditOptions::default(),
     )
-    .unwrap_err();
-    assert_eq!(err.code, metaedit_core::ErrorCode::FieldNotWritable);
+    .unwrap();
+    assert!(report.ok());
+    let insp = inspect(&file).unwrap();
+    assert_eq!(field(&insp, "font.units_per_em"), Some("1024"));
+    // checksum still satisfied after the head poke
+    let bytes = std::fs::read(&file).unwrap();
+    assert_eq!(sfnt_checksum(&bytes, false), 0xB1B0AFBA);
 }
 
 #[test]

@@ -595,7 +595,7 @@ pub static FIELDS: &[FieldSpec] = &[
     FieldSpec {
         key: "image.width",
         label: "Image Width",
-        description: "Pixel width — setting resizes and re-encodes the image (aspect kept when height unset; lossy for JPEG/WebP, drops embedded metadata).",
+        description: "Pixel width — content mode resizes and re-encodes (aspect kept when height unset; lossy for JPEG/WebP). Patch mode rewrites the declared dims only.",
         value_kind: ValueKind::Integer,
         writable: true,
         example: Some("4000"),
@@ -605,7 +605,7 @@ pub static FIELDS: &[FieldSpec] = &[
     FieldSpec {
         key: "image.height",
         label: "Image Height",
-        description: "Pixel height — setting resizes and re-encodes the image (aspect kept when width unset; lossy for JPEG/WebP, drops embedded metadata).",
+        description: "Pixel height — content mode resizes and re-encodes (aspect kept when width unset; lossy for JPEG/WebP). Patch mode rewrites the declared dims only.",
         value_kind: ValueKind::Integer,
         writable: true,
         example: Some("3000"),
@@ -615,7 +615,7 @@ pub static FIELDS: &[FieldSpec] = &[
     FieldSpec {
         key: "image.megapixels",
         label: "Megapixels",
-        description: "width × height in megapixels — setting resizes to that pixel count, keeping the aspect ratio.",
+        description: "width × height in megapixels — content mode resizes to that pixel count keeping aspect; patch mode rewrites the declared dims only.",
         value_kind: ValueKind::Decimal,
         writable: true,
         example: Some("12.0"),
@@ -625,7 +625,7 @@ pub static FIELDS: &[FieldSpec] = &[
     FieldSpec {
         key: "image.bit_depth",
         label: "Bit Depth",
-        description: "Bits per channel — set to 8 or 16 (16-bit needs PNG/TIFF; JPEG/GIF/WebP stay 8).",
+        description: "Bits per channel — content mode re-encodes (8 or 16; 16 needs PNG/TIFF). Patch mode rewrites the declared depth only.",
         value_kind: ValueKind::Text,
         writable: true,
         example: Some("8"),
@@ -635,7 +635,7 @@ pub static FIELDS: &[FieldSpec] = &[
     FieldSpec {
         key: "image.color_type",
         label: "Color Type",
-        description: "Color model — set to grayscale, grayscale + alpha, rgb, rgba or indexed (re-encodes; alpha drops on JPEG).",
+        description: "Color model — content mode re-encodes (grayscale, gray+alpha, rgb, rgba, indexed; alpha drops on JPEG). Patch mode rewrites the declared type where one exists (PNG/TIFF).",
         value_kind: ValueKind::Text,
         writable: true,
         example: Some("RGBA"),
@@ -645,7 +645,7 @@ pub static FIELDS: &[FieldSpec] = &[
     FieldSpec {
         key: "image.interlace",
         label: "Interlace",
-        description: "Interlacing — 'progressive/interlaced' or 'baseline/non-interlaced' (JPEG: progressive scans; GIF: interlaced flag; PNG Adam7 not encodable).",
+        description: "Interlacing — content mode re-encodes (JPEG progressive, GIF flag). Patch mode flips the declared flag (PNG IHDR, JPEG SOF marker, GIF descriptor).",
         value_kind: ValueKind::Text,
         writable: true,
         example: Some("Non-Interlaced"),
@@ -655,7 +655,7 @@ pub static FIELDS: &[FieldSpec] = &[
     FieldSpec {
         key: "image.compression",
         label: "Compression",
-        description: "Compression — PNG: fast/default/best/uncompressed (or 0-9); JPEG: quality 1-100.",
+        description: "Compression — content mode re-encodes (PNG level, JPEG quality). Patch mode rewrites the declared tag (TIFF only — PNG/JPEG store none).",
         value_kind: ValueKind::Text,
         writable: true,
         example: Some("Deflate"),
@@ -720,8 +720,8 @@ pub static FIELDS: &[FieldSpec] = &[
     FieldSpec { key: "audio.copyright", label: "Copyright", description: "Copyright notice.", value_kind: ValueKind::Text, writable: true, example: Some("© 1975 EMI"), kinds: AUDIO_KINDS, exif_ifd: None },
     FieldSpec { key: "audio.encoder", label: "Encoder", description: "Software/hardware that encoded the file.", value_kind: ValueKind::Text, writable: true, example: Some("metaedit"), kinds: AUDIO_KINDS, exif_ifd: None },
     FieldSpec { key: "audio.lyrics", label: "Lyrics", description: "Unsynchronized lyrics text.", value_kind: ValueKind::Text, writable: true, example: None, kinds: AUDIO_KINDS, exif_ifd: None },
-    FieldSpec { key: "audio.duration", label: "Duration", description: "Playback length, human readable.", value_kind: ValueKind::Text, writable: false, example: Some("5:55"), kinds: AUDIO_KINDS, exif_ifd: None },
-    FieldSpec { key: "audio.duration_seconds", label: "Duration (seconds)", description: "Playback length in seconds.", value_kind: ValueKind::Decimal, writable: false, example: Some("355.1"), kinds: AUDIO_KINDS, exif_ifd: None },
+    FieldSpec { key: "audio.duration", label: "Duration", description: "Playback length, human readable. Stored declaration — writable on MP4 containers (m4a); derived on pcm streams.", value_kind: ValueKind::Text, writable: true, example: Some("5:55"), kinds: AUDIO_KINDS, exif_ifd: None },
+    FieldSpec { key: "audio.duration_seconds", label: "Duration (seconds)", description: "Playback length in seconds. Stored declaration — writable on MP4 containers (m4a); derived on pcm streams.", value_kind: ValueKind::Decimal, writable: true, example: Some("355.1"), kinds: AUDIO_KINDS, exif_ifd: None },
     FieldSpec { key: "audio.bitrate_kbps", label: "Bitrate", description: "Overall bitrate in kbit/s.", value_kind: ValueKind::Integer, writable: false, example: Some("320"), kinds: AUDIO_KINDS, exif_ifd: None },
     FieldSpec { key: "audio.sample_rate_hz", label: "Sample Rate", description: "Sample rate in Hz.", value_kind: ValueKind::Integer, writable: false, example: Some("44100"), kinds: AUDIO_KINDS, exif_ifd: None },
     FieldSpec { key: "audio.channels", label: "Channels", description: "Number of audio channels.", value_kind: ValueKind::Integer, writable: false, example: Some("2"), kinds: AUDIO_KINDS, exif_ifd: None },
@@ -738,11 +738,11 @@ pub static FIELDS: &[FieldSpec] = &[
     FieldSpec { key: "video.description", label: "Description", description: "Long-form description / synopsis.", value_kind: ValueKind::Text, writable: true, example: None, kinds: VIDEO_KINDS, exif_ifd: None },
     FieldSpec { key: "video.copyright", label: "Copyright", description: "Copyright notice.", value_kind: ValueKind::Text, writable: true, example: None, kinds: VIDEO_KINDS, exif_ifd: None },
     FieldSpec { key: "video.encoder", label: "Encoder", description: "Encoding software.", value_kind: ValueKind::Text, writable: true, example: Some("HandBrake 1.7"), kinds: VIDEO_KINDS, exif_ifd: None },
-    FieldSpec { key: "video.duration_seconds", label: "Duration (seconds)", description: "Playback length in seconds.", value_kind: ValueKind::Decimal, writable: false, example: Some("5420.4"), kinds: VIDEO_KINDS, exif_ifd: None },
-    FieldSpec { key: "video.duration", label: "Duration", description: "Playback length, human readable.", value_kind: ValueKind::Text, writable: false, example: Some("1:30:20"), kinds: VIDEO_KINDS, exif_ifd: None },
-    FieldSpec { key: "video.width", label: "Width", description: "Video frame width in pixels.", value_kind: ValueKind::Integer, writable: false, example: Some("1920"), kinds: VIDEO_KINDS, exif_ifd: None },
-    FieldSpec { key: "video.height", label: "Height", description: "Video frame height in pixels.", value_kind: ValueKind::Integer, writable: false, example: Some("1080"), kinds: VIDEO_KINDS, exif_ifd: None },
-    FieldSpec { key: "video.fps", label: "Frame Rate", description: "Average frames per second.", value_kind: ValueKind::Decimal, writable: false, example: Some("23.976"), kinds: VIDEO_KINDS, exif_ifd: None },
+    FieldSpec { key: "video.duration_seconds", label: "Duration (seconds)", description: "Playback length in seconds. Stored declaration — patched in mvhd/avih/Segment Duration; stream untouched.", value_kind: ValueKind::Decimal, writable: true, example: Some("5420.4"), kinds: VIDEO_KINDS, exif_ifd: None },
+    FieldSpec { key: "video.duration", label: "Duration", description: "Playback length, human readable (also accepts h:mm:ss or seconds when writing). Stored declaration.", value_kind: ValueKind::Text, writable: true, example: Some("1:30:20"), kinds: VIDEO_KINDS, exif_ifd: None },
+    FieldSpec { key: "video.width", label: "Width", description: "Display width in pixels. Stored declaration — patched in tkhd/avih/PixelWidth; coded frames untouched.", value_kind: ValueKind::Integer, writable: true, example: Some("1920"), kinds: VIDEO_KINDS, exif_ifd: None },
+    FieldSpec { key: "video.height", label: "Height", description: "Display height in pixels. Stored declaration — patched in tkhd/avih/PixelHeight; coded frames untouched.", value_kind: ValueKind::Integer, writable: true, example: Some("1080"), kinds: VIDEO_KINDS, exif_ifd: None },
+    FieldSpec { key: "video.fps", label: "Frame Rate", description: "Average frames per second. Stored declaration — writable on AVI (avih) and MKV (DefaultDuration); MP4 keeps real timing in stts.", value_kind: ValueKind::Decimal, writable: true, example: Some("23.976"), kinds: VIDEO_KINDS, exif_ifd: None },
     FieldSpec { key: "video.codec", label: "Codec", description: "Primary video codec (h264, hevc, vp9…).", value_kind: ValueKind::Text, writable: false, example: Some("h264"), kinds: VIDEO_KINDS, exif_ifd: None },
     FieldSpec { key: "video.tag_type", label: "Tag Type", description: "Metadata container used (ilst, EBML Tags, AVI INFO…).", value_kind: ValueKind::Text, writable: false, example: Some("MP4 ilst"), kinds: VIDEO_KINDS, exif_ifd: None },
     // ---- OFFICE ---------------------------------------------------------------
@@ -759,6 +759,15 @@ pub static FIELDS: &[FieldSpec] = &[
     FieldSpec { key: "office.flavor", label: "Office Flavor", description: "Document family (docx, xlsx, pptx, odt…).", value_kind: ValueKind::Text, writable: false, example: Some("docx"), kinds: OFFICE_KINDS, exif_ifd: None },
     FieldSpec { key: "office.application", label: "Application", description: "Application that created the file (app.xml / meta:generator).", value_kind: ValueKind::Text, writable: true, example: Some("Microsoft Office Word"), kinds: OFFICE_KINDS, exif_ifd: None },
     FieldSpec { key: "office.company", label: "Company", description: "Company name (app.xml, OOXML only).", value_kind: ValueKind::Text, writable: true, example: None, kinds: OFFICE_KINDS, exif_ifd: None },
+    // app.xml statistics — stored declarations that Office displays in
+    // File ▸ Properties; they routinely disagree with the real content.
+    FieldSpec { key: "office.page_count", label: "Page Count", description: "Declared page count (app.xml Pages, OOXML only).", value_kind: ValueKind::Integer, writable: true, example: Some("42"), kinds: OFFICE_KINDS, exif_ifd: None },
+    FieldSpec { key: "office.word_count", label: "Word Count", description: "Declared word count (app.xml Words, OOXML only).", value_kind: ValueKind::Integer, writable: true, example: Some("1337"), kinds: OFFICE_KINDS, exif_ifd: None },
+    FieldSpec { key: "office.character_count", label: "Character Count", description: "Declared character count (app.xml Characters, OOXML only).", value_kind: ValueKind::Integer, writable: true, example: Some("9000"), kinds: OFFICE_KINDS, exif_ifd: None },
+    FieldSpec { key: "office.paragraph_count", label: "Paragraph Count", description: "Declared paragraph count (app.xml Paragraphs, OOXML only).", value_kind: ValueKind::Integer, writable: true, example: Some("128"), kinds: OFFICE_KINDS, exif_ifd: None },
+    FieldSpec { key: "office.slide_count", label: "Slide Count", description: "Declared slide count (app.xml Slides, OOXML only).", value_kind: ValueKind::Integer, writable: true, example: Some("24"), kinds: OFFICE_KINDS, exif_ifd: None },
+    FieldSpec { key: "office.line_count", label: "Line Count", description: "Declared line count (app.xml Lines, OOXML only).", value_kind: ValueKind::Integer, writable: true, example: Some("512"), kinds: OFFICE_KINDS, exif_ifd: None },
+    FieldSpec { key: "office.total_editing_time", label: "Total Editing Time", description: "Declared cumulative editing time in minutes (app.xml TotalTime, OOXML only).", value_kind: ValueKind::Integer, writable: true, example: Some("480"), kinds: OFFICE_KINDS, exif_ifd: None },
     // ---- EPUB -----------------------------------------------------------------
     FieldSpec { key: "epub.title", label: "Title", description: "dc:title in the OPF package document.", value_kind: ValueKind::Text, writable: true, example: Some("The Odyssey"), kinds: EPUB_KINDS, exif_ifd: None },
     FieldSpec { key: "epub.creator", label: "Creator", description: "dc:creator — primary author.", value_kind: ValueKind::Text, writable: true, example: Some("Homer"), kinds: EPUB_KINDS, exif_ifd: None },
@@ -797,7 +806,7 @@ pub static FIELDS: &[FieldSpec] = &[
     FieldSpec { key: "font.designer", label: "Designer", description: "Designer (name ID 9).", value_kind: ValueKind::Text, writable: true, example: None, kinds: FONT_KINDS, exif_ifd: None },
     FieldSpec { key: "font.vendor", label: "Vendor", description: "Manufacturer/vendor (name ID 8).", value_kind: ValueKind::Text, writable: true, example: Some("Microsoft Corporation"), kinds: FONT_KINDS, exif_ifd: None },
     FieldSpec { key: "font.description", label: "Description", description: "Description (name ID 10).", value_kind: ValueKind::Text, writable: true, example: None, kinds: FONT_KINDS, exif_ifd: None },
-    FieldSpec { key: "font.units_per_em", label: "Units Per Em", description: "Design units per em (head table).", value_kind: ValueKind::Integer, writable: false, example: Some("2048"), kinds: FONT_KINDS, exif_ifd: None },
+    FieldSpec { key: "font.units_per_em", label: "Units Per Em", description: "Design units per em (head table). Stored declaration — patched with checksum fixup; rasterizers rescale to the declared grid.", value_kind: ValueKind::Integer, writable: true, example: Some("2048"), kinds: FONT_KINDS, exif_ifd: None },
     FieldSpec { key: "font.format", label: "Format", description: "SFNT flavor (TrueType, OpenType/CFF, collection).", value_kind: ValueKind::Text, writable: false, example: Some("TrueType"), kinds: FONT_KINDS, exif_ifd: None },
     // ---- SVG --------------------------------------------------------------------
     FieldSpec { key: "svg.title", label: "Title", description: "<title> element inside the svg root.", value_kind: ValueKind::Text, writable: true, example: Some("logo"), kinds: SVG_KINDS, exif_ifd: None },

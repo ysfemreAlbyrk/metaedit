@@ -61,10 +61,12 @@ pub fn apply_embedded(
     kind: FileKind,
     bytes: &[u8],
     edits: &[FieldEdit],
+    mode: crate::model::EditMode,
 ) -> Result<(Vec<u8>, Vec<FieldOutcome>, Option<FileKind>)> {
     // Stage 0 — format transcode first: a changed `kind` decides which
     // provider handles the remaining edits (PNG→JPEG puts exif.* on the
-    // JPEG path, etc).
+    // JPEG path, etc). In patch mode there's nothing stored to poke —
+    // the kind is sniffed from real bytes.
     let (fmt_edits, rest): (Vec<_>, Vec<_>) = edits
         .iter()
         .cloned()
@@ -75,6 +77,21 @@ pub fn apply_embedded(
     let mut outcomes = Vec::new();
     if fmt_edits.is_empty() {
         bytes_out = bytes.to_vec();
+    } else if mode == crate::model::EditMode::Patch {
+        bytes_out = bytes.to_vec();
+        for e in &fmt_edits {
+            outcomes.push(FieldOutcome {
+                key: e.key.clone(),
+                status: crate::model::FieldStatus::Failed,
+                old: None,
+                new: e.value.clone(),
+                message: Some(
+                    "mime type isn't a stored field — it's sniffed from the actual bytes; \
+                     nothing to patch (content mode re-encodes instead)"
+                        .into(),
+                ),
+            });
+        }
     } else {
         let (b, o, nk) = fileinfo::apply_format_edits(kind, bytes, &fmt_edits)?;
         bytes_out = b;
@@ -110,11 +127,28 @@ pub fn apply_embedded(
             let mut bytes2 = bytes.to_vec();
             let mut outcomes2 = Vec::new();
             if !img_edits.is_empty() {
-                let (b, o) = fileinfo::transform_image(kind, &bytes2, &img_edits);
+                let (b, o) = fileinfo::transform_image(kind, &bytes2, &img_edits, mode);
                 bytes2 = b;
                 outcomes2.extend(o);
             }
-            if !size_edits.is_empty() {
+            if !size_edits.is_empty() && mode == crate::model::EditMode::Patch {
+                // Byte count is the filesystem's own accounting — there
+                // is no field inside the file that declares it.
+                for e in &size_edits {
+                    outcomes2.push(FieldOutcome {
+                        key: e.key.clone(),
+                        status: crate::model::FieldStatus::Failed,
+                        old: None,
+                        new: e.value.clone(),
+                        message: Some(
+                            "file size isn't stored inside the file — the OS reports the real \
+                             byte count, so it can't be declared falsely (content mode re-encodes \
+                             toward the target instead)"
+                                .into(),
+                        ),
+                    });
+                }
+            } else if !size_edits.is_empty() {
                 // Metadata providers attach their chunks *after* the fit
                 // (re-encoding drops them) — measure their byte weight on
                 // a scratch copy so the fit leaves that much headroom.

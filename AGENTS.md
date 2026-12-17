@@ -84,6 +84,19 @@ Two frontends share `metaedit-core`.
   catalog `/Metadata` stream, handled in `pdf::apply_xmp`. JPEG encode
   uses `jpeg-encoder` (quality + progressive), GIF uses `gif::Encoder`
   (interlaced flag), PNG uses `PngEncoder` FilterType::Adaptive.
+- `EditOptions.mode` (`EditMode::Auto|Content|Patch`, CLI `--mode`, GUI
+  segmented pill) chooses between the real transform and poking only the
+  stored declaration. Patch routes: image fields →
+  `fileinfo::patch_image_header` (PNG IHDR + CRC recompute, JPEG SOF,
+  GIF LSD, TIFF IFD; megapixels derives w/h from declared aspect);
+  video/audio timing+dims → `video::patch_{mp4,avi,mkv}_timing` /
+  `patch_m4a_duration` (mvhd/mdhd/tkhd, avih/strh/strf, EBML
+  Duration/PixelWidth/DefaultDuration); `font.units_per_em` → head poke.
+  `file.size`/`file.size_bytes` are intercepted in `apply_edits` BEFORE
+  provider dispatch in patch mode → Failed outcome (size isn't stored in
+  the file). MP4 `video.fps` fails in patch mode (stts re-times
+  playback, not a label); AVI `video.fps` pokes avih µs/frame +
+  strh dwRate; patch outcomes carry "…patched — content untouched" notes.
 - `pdf.version` is a post-save header patch (`patch_header_version`) —
   lopdf `save_modern` force-bumps the declared version to ≥1.5 because
   it emits object streams. `office.application`/`company` for OOXML live

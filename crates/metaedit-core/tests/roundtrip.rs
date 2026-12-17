@@ -915,3 +915,96 @@ fn structure_jpeg_segments() {
     assert_eq!(rep.trailing_bytes, 16);
     assert!(rep.warnings.iter().any(|w| w.contains("after EOI")));
 }
+
+// ===========================================================================
+// Patch mode — stored declaration rewritten, content bytes untouched
+// ===========================================================================
+
+fn set_mode(
+    path: &Path,
+    edits: Vec<FieldEdit>,
+    mode: metaedit_core::EditMode,
+) -> metaedit_core::EditReport {
+    apply_edits(path, &edits, &EditOptions { mode, ..EditOptions::default() }).unwrap()
+}
+
+#[test]
+fn png_patch_mode_pokes_ihdr() {
+    let dir = workdir("png-patch");
+    let file = dir.join("img.png");
+    let orig = png_bytes();
+    std::fs::write(&file, &orig).unwrap();
+
+    let report = set_mode(
+        &file,
+        vec![
+            FieldEdit { key: "image.width".into(), value: Some("64".into()) },
+            FieldEdit { key: "image.height".into(), value: Some("32".into()) },
+        ],
+        metaedit_core::EditMode::Patch,
+    );
+    assert!(report.ok(), "outcomes: {:?}", report.outcomes);
+
+    // readers trusting IHDR report the declared dims
+    let insp = inspect(&file).unwrap();
+    assert_eq!(field(&insp, "image.width"), Some("64"));
+    assert_eq!(field(&insp, "image.height"), Some("32"));
+
+    let new = std::fs::read(&file).unwrap();
+    assert_eq!(new.len(), orig.len(), "patch must never grow the file");
+    // IDAT payload untouched — only IHDR bytes + its recomputed CRC differ
+    let idat_pos = orig.windows(4).position(|w| w == b"IDAT").unwrap();
+    let diffs: Vec<usize> = (0..orig.len()).filter(|&i| orig[i] != new[i]).collect();
+    assert!(diffs.iter().all(|&i| i < idat_pos - 4), "diffs past IHDR: {diffs:?}");
+    // IHDR CRC was recomputed: verify it against the patched payload
+    let mut hasher = crc32fast::Hasher::new();
+    hasher.update(b"IHDR");
+    hasher.update(&new[16..29]);
+    let stored = u32::from_be_bytes(new[29..33].try_into().unwrap());
+    assert_eq!(hasher.finalize(), stored, "IHDR CRC not recomputed");
+}
+
+#[test]
+fn file_size_refuses_to_patch() {
+    let dir = workdir("size-patch");
+    let file = dir.join("img.png");
+    std::fs::write(&file, png_bytes()).unwrap();
+
+    for kind_file in [&file] {
+        let report = set_mode(
+            kind_file,
+            vec![FieldEdit { key: "file.size".into(), value: Some("1".into()) }],
+            metaedit_core::EditMode::Patch,
+        );
+        let o = &report.outcomes[0];
+        assert_eq!(o.status, FieldStatus::Failed);
+        assert!(
+            o.message.as_deref().unwrap_or("").contains("OS reports the real byte count"),
+            "unexpected message: {:?}",
+            o.message
+        );
+    }
+}
+
+#[test]
+fn png_patch_megapixels_derives_dim_lie() {
+    let dir = workdir("patch-mp");
+    let file = dir.join("img.png");
+    std::fs::write(&file, png_bytes()).unwrap();
+
+    // megapixels has no slot of its own — patch derives declared dims from
+    // the declared aspect (1:1 here) so the reported MP lands on target.
+    let report = set_mode(
+        &file,
+        vec![FieldEdit { key: "image.megapixels".into(), value: Some("2".into()) }],
+        metaedit_core::EditMode::Patch,
+    );
+    assert!(report.ok(), "outcomes: {:?}", report.outcomes);
+
+    let insp = inspect(&file).unwrap();
+    let w: u32 = field(&insp, "image.width").unwrap().parse().unwrap();
+    let h: u32 = field(&insp, "image.height").unwrap().parse().unwrap();
+    assert!(w >= 1400 && w <= 1430 && h == w, "unexpected dims {w}x{h}");
+    let mp: f64 = field(&insp, "image.megapixels").unwrap().parse().unwrap();
+    assert!((mp - 2.0).abs() < 0.01);
+}

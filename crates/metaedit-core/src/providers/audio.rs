@@ -11,6 +11,7 @@ use lofty::tag::{ItemKey, Tag, TagType};
 use crate::detect::FileKind;
 use crate::error::{ErrorCode, MetaError, Result};
 use crate::model::{FieldEdit, FieldOutcome, FieldStatus, MetaField};
+use crate::providers::video;
 use crate::schema;
 
 /// audio.* key -> lofty ItemKey. Read-only fields are absent on purpose.
@@ -368,12 +369,47 @@ pub fn apply(
     bytes: &[u8],
     edits: &[FieldEdit],
 ) -> Result<(Vec<u8>, Vec<FieldOutcome>)> {
+    // `audio.duration*` is a stored declaration only on MP4 containers
+    // (mvhd atom) — route it to the video patcher. On PCM/stream formats
+    // duration is derived from the bitstream; nothing is stored to poke.
+    let (dur, rest): (Vec<_>, Vec<_>) = edits
+        .iter()
+        .cloned()
+        .partition(|e| matches!(e.key.as_str(), "audio.duration" | "audio.duration_seconds"));
+    let mut outcomes = Vec::new();
+    let mut bytes_out = bytes.to_vec();
+    if !dur.is_empty() {
+        if kind == FileKind::M4a {
+            let (b, o) = video::patch_m4a_duration(&bytes_out, &dur)?;
+            bytes_out = b;
+            outcomes.extend(o);
+        } else {
+            for e in &dur {
+                outcomes.push(FieldOutcome {
+                    key: e.key.clone(),
+                    status: FieldStatus::Failed,
+                    old: None,
+                    new: e.value.clone(),
+                    message: Some(
+                        "duration isn't a stored field on this format — it's derived from \
+                         the stream length / bitrate, so it can't be declared falsely"
+                            .into(),
+                    ),
+                });
+            }
+        }
+    }
+    if rest.is_empty() {
+        return Ok((bytes_out, outcomes));
+    }
     // lofty works on paths, so stage the bytes in a temp file with the right
     // extension, let it rewrite tags in place, then read the result back.
     let tmp = temp_file_for(kind);
-    std::fs::write(&tmp, bytes).map_err(|e| MetaError::io(e, &tmp))?;
-    let outcomes = apply_inner(&tmp, edits);
+    std::fs::write(&tmp, &bytes_out).map_err(|e| MetaError::io(e, &tmp))?;
+    let o = apply_inner(&tmp, &rest);
     let new_bytes = std::fs::read(&tmp).map_err(|e| MetaError::io(e, &tmp));
     let _ = std::fs::remove_file(&tmp);
-    Ok((new_bytes?, outcomes?))
+    bytes_out = new_bytes?;
+    outcomes.extend(o?);
+    Ok((bytes_out, outcomes))
 }

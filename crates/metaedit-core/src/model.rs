@@ -84,6 +84,40 @@ pub struct FieldEdit {
     pub value: Option<String>,
 }
 
+/// How an edit is realized on disk.
+///
+/// Some fields are *stored declarations* (PNG IHDR dims, MP4 `mvhd`
+/// duration, app.xml statistics) — patching them changes what the file
+/// *reports* while its bytes stay put. Others have no stored form at all
+/// (`file.size` is the filesystem's own accounting) and can only be made
+/// true by transforming content.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EditMode {
+    /// Per-field default: content transforms where they exist
+    /// (image resize/transcode, file-size refit); stored fields are
+    /// patched in place.
+    #[default]
+    Auto,
+    /// Force the content transform — re-encode pixels so the file really
+    /// *becomes* the requested value.
+    Content,
+    /// Patch the stored declaration only; content is untouched. Fields
+    /// with nothing stored inside the file fail with an explanation
+    /// instead of silently corrupting it.
+    Patch,
+}
+
+impl EditMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Content => "content",
+            Self::Patch => "patch",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FieldStatus {

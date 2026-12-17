@@ -19,6 +19,8 @@ pub struct EditOptions {
     pub dry_run: bool,
     /// Record the mutation in per-file history.
     pub record_history: bool,
+    /// Content transform vs. stored-declaration patch — see `EditMode`.
+    pub mode: EditMode,
 }
 
 impl Default for EditOptions {
@@ -28,6 +30,7 @@ impl Default for EditOptions {
             copy_on_failure: true,
             dry_run: false,
             record_history: true,
+            mode: EditMode::Auto,
         }
     }
 }
@@ -221,6 +224,16 @@ pub fn apply_edits(path: &Path, edits: &[FieldEdit], opts: &EditOptions) -> Resu
         kind,
         FileKind::Jpeg | FileKind::Png | FileKind::WebP | FileKind::Tiff | FileKind::Gif
     );
+    // In patch mode `file.size` can't be faked on ANY kind — it isn't a
+    // stored declaration anywhere, just the filesystem's byte count.
+    // Images get the same message from the embedded path; intercept it
+    // here so non-image kinds don't hit sysops' raw set_len.
+    let (rest, size_rejects): (Vec<FieldEdit>, Vec<FieldEdit>) = rest
+        .into_iter()
+        .partition(|e| {
+            !(opts.mode == EditMode::Patch
+                && matches!(e.key.as_str(), "file.size" | "file.size_bytes"))
+        });
     let (file_ops, embedded): (Vec<FieldEdit>, Vec<FieldEdit>) =
         rest.into_iter().partition(|e| {
             e.key.starts_with("file.")
@@ -235,7 +248,7 @@ pub fn apply_edits(path: &Path, edits: &[FieldEdit], opts: &EditOptions) -> Resu
 
     if !embedded.is_empty() {
         let bytes = std::fs::read(path).map_err(|e| MetaError::io(e, path))?;
-        let (b, o, new_kind) = providers::apply_embedded(kind, &bytes, &embedded)?;
+        let (b, o, new_kind) = providers::apply_embedded(kind, &bytes, &embedded, opts.mode)?;
         outcomes.extend(o);
         new_bytes = Some(b);
         // A transcode changes what the file *is* — rename the extension to
@@ -248,6 +261,21 @@ pub fn apply_edits(path: &Path, edits: &[FieldEdit], opts: &EditOptions) -> Resu
                 });
             }
         }
+    }
+
+    for e in &size_rejects {
+        outcomes.push(FieldOutcome {
+            key: e.key.clone(),
+            status: FieldStatus::Failed,
+            old: None,
+            new: e.value.clone(),
+            message: Some(
+                "file size isn't stored inside the file — the OS reports the real byte \
+                 count, so it can't be declared falsely (content/auto mode re-encodes or \
+                 truncates instead)"
+                    .into(),
+            ),
+        });
     }
 
     if opts.dry_run {

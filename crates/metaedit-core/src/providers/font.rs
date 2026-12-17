@@ -432,7 +432,14 @@ fn table_checksum(data: &[u8]) -> u32 {
 
 /// Rebuild the whole sfnt with a replacement `name` table: re-lays out
 /// table data, recomputes directory checksums and head.checkSumAdjustment.
-fn rebuild_sfnt(src: &[u8], font: &Sfnt, name_table: &[u8]) -> Result<Vec<u8>> {
+/// `upem` (when Some) rewrites head.unitsPerEm first so the checksums
+/// stay consistent.
+fn rebuild_sfnt(
+    src: &[u8],
+    font: &Sfnt,
+    name_table: &[u8],
+    upem: Option<u16>,
+) -> Result<Vec<u8>> {
     // (tag, data) pairs — copy each table's declared bytes verbatim.
     let mut tabs: Vec<([u8; 4], Vec<u8>)> = Vec::with_capacity(font.tables.len() + 1);
     for t in &font.tables {
@@ -484,6 +491,11 @@ fn rebuild_sfnt(src: &[u8], font: &Sfnt, name_table: &[u8]) -> Result<Vec<u8>> {
     let head_idx = tabs.iter().position(|(tag, _)| tag == b"head");
     if let Some(i) = head_idx {
         let d = &mut tabs[i].1;
+        if let Some(u) = upem {
+            if d.len() >= 20 {
+                d[18..20].copy_from_slice(&u.to_be_bytes());
+            }
+        }
         if d.len() >= 12 {
             d[8..12].copy_from_slice(&0u32.to_be_bytes());
         }
@@ -533,6 +545,54 @@ pub fn apply(bytes: &[u8], edits: &[FieldEdit]) -> Result<(Vec<u8>, Vec<FieldOut
         .as_ref()
         .map(|t| read_name_records(bytes, t))
         .unwrap_or_default();
+
+    // `font.units_per_em` lives in `head` — a stored declaration we poke
+    // alongside the name rebuild so checksums stay consistent.
+    let (upem_edits, name_edits): (Vec<_>, Vec<_>) = edits
+        .iter()
+        .partition(|e| e.key == "font.units_per_em");
+    let mut upem: Option<u16> = None;
+    for e in &upem_edits {
+        let old = font
+            .table(b"head")
+            .and_then(|h| be_u16(bytes, h.offset + 18))
+            .map(|u| u.to_string());
+        let (status, msg) = match e.value.as_deref() {
+            None => (
+                FieldStatus::Failed,
+                Some("cannot remove units_per_em — it's a required header field".to_string()),
+            ),
+            Some(v) => match v.trim().parse::<u16>() {
+                Ok(n) if (16..=16384).contains(&n) => {
+                    upem = Some(n);
+                    if old.as_deref() == Some(v.trim()) {
+                        (FieldStatus::Unchanged, None)
+                    } else {
+                        (
+                            FieldStatus::Applied,
+                            Some(
+                                "head.unitsPerEm patched — glyph outlines untouched; \
+                                 rasterizers will rescale to the declared grid"
+                                    .to_string(),
+                            ),
+                        )
+                    }
+                }
+                _ => (
+                    FieldStatus::Failed,
+                    Some("units_per_em must be an integer in 16..=16384".to_string()),
+                ),
+            },
+        };
+        outcomes.push(FieldOutcome {
+            key: e.key.clone(),
+            status,
+            old,
+            new: e.value.clone(),
+            message: msg,
+        });
+    }
+    let edits = &name_edits[..];
 
     // Best-per-id values for outcome reporting (same scoring as `read`).
     let mut best: std::collections::HashMap<u16, (i32, String)> =
@@ -607,6 +667,6 @@ pub fn apply(bytes: &[u8], edits: &[FieldEdit]) -> Result<(Vec<u8>, Vec<FieldOut
     }
 
     let name_table = build_name_table(&recs);
-    let out = rebuild_sfnt(bytes, &font, &name_table)?;
+    let out = rebuild_sfnt(bytes, &font, &name_table, upem)?;
     Ok((out, outcomes))
 }

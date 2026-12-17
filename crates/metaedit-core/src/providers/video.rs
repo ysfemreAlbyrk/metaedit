@@ -631,6 +631,7 @@ fn apply_mp4(bytes: &[u8], edits: &[FieldEdit]) -> Result<(Vec<u8>, Vec<FieldOut
 // EBML (Matroska / WebM)
 // ===========================================================================
 
+#[derive(Clone)]
 pub(crate) struct EbmlElement {
     /// Element ID including the length-marker bits (e.g. 0x1A45DFA3).
     pub id: u64,
@@ -1360,6 +1361,738 @@ fn apply_avi(bytes: &[u8], edits: &[FieldEdit]) -> Result<(Vec<u8>, Vec<FieldOut
 }
 
 // ===========================================================================
+// Stored-declaration patches — durations, frame timing, display dims
+// ===========================================================================
+
+const TIMING_KEYS: &[&str] = &[
+    "video.duration",
+    "video.duration_seconds",
+    "video.fps",
+    "video.width",
+    "video.height",
+    "audio.duration",
+    "audio.duration_seconds",
+];
+
+fn is_timing_key(key: &str) -> bool {
+    TIMING_KEYS.contains(&key)
+}
+
+/// Parse a seconds value: "90", "90.5", "1:30", "1:30:20.5".
+fn parse_duration_secs(v: &str) -> Option<f64> {
+    let s = v.trim();
+    if s.contains(':') {
+        let mut it = s.split(':').collect::<Vec<_>>();
+        if it.len() > 3 {
+            return None;
+        }
+        let mut secs: f64 = it.pop()?.trim().parse().ok()?;
+        if let Some(m) = it.pop() {
+            secs += m.trim().parse::<f64>().ok()? * 60.0;
+        }
+        if let Some(h) = it.pop() {
+            secs += h.trim().parse::<f64>().ok()? * 3600.0;
+        }
+        Some(secs)
+    } else {
+        s.parse().ok()
+    }
+}
+
+/// Poke an mvhd/mdhd-style fullbox: `timescale` at +12 (v0) / +20 (v1),
+/// `duration` at +16 u32 (v0) / +24 u64 (v1). Absolute `content` offset.
+fn poke_mvhd_like(out: &mut [u8], content: usize, end: usize, secs: f64) -> bool {
+    let Some(&version) = out.get(content) else { return false };
+    let (ts_at, dur_at, wide) = match version {
+        0 => (content + 12, content + 16, 4usize),
+        1 => (content + 20, content + 24, 8usize),
+        _ => return false,
+    };
+    if dur_at + wide > end || dur_at + wide > out.len() {
+        return false;
+    }
+    let ts = u32::from_be_bytes(out.get(ts_at..ts_at + 4).unwrap().try_into().unwrap());
+    if ts == 0 {
+        return false;
+    }
+    let units = (secs * ts as f64).round().max(0.0) as u64;
+    match wide {
+        4 => out[dur_at..dur_at + 4]
+            .copy_from_slice(&(units.min(u32::MAX as u64) as u32).to_be_bytes()),
+        _ => out[dur_at..dur_at + 8].copy_from_slice(&units.to_be_bytes()),
+    }
+    true
+}
+
+/// `video.duration`/`duration_seconds`/`width`/`height` on MP4/M4A:
+/// mvhd (movie duration) + every trak's tkhd (track duration and the
+/// 16.16 fixed-point display dims) + mdhd (media duration) — all
+/// same-length field writes, the mdat bitstream is never touched.
+fn patch_mp4_timing(
+    bytes: &[u8],
+    edits: &[FieldEdit],
+) -> Result<(Vec<u8>, Vec<FieldOutcome>)> {
+    let mut out = bytes.to_vec();
+    let limit = bytes.len();
+    let top = walk_mp4_boxes(bytes, 0, limit);
+    let mut outcomes = Vec::with_capacity(edits.len());
+    let Some(moov) = find_box(&top, b"moov").cloned() else {
+        for e in edits {
+            outcomes.push(outcome(
+                e,
+                FieldStatus::Failed,
+                None,
+                Some("no moov atom — nothing stored to patch".into()),
+            ));
+        }
+        return Ok((out, outcomes));
+    };
+    let moov_end = moov.end(limit);
+    let moov_kids = mp4_children(bytes, &moov, limit);
+
+    // Gather poke targets before touching `out`.
+    struct DurTarget {
+        content: usize,
+        end: usize,
+    }
+    let mut dur_targets: Vec<DurTarget> = Vec::new();
+    if let Some(mvhd) = find_box(&moov_kids, b"mvhd") {
+        dur_targets.push(DurTarget {
+            content: mvhd.offset + mvhd.header,
+            end: moov_end,
+        });
+    }
+    let mut tkhd_boxes = Vec::new();
+    for trak in moov_kids.iter().filter(|b| &b.fourcc == b"trak") {
+        let tk = mp4_children(bytes, trak, limit);
+        if let Some(tkhd) = find_box(&tk, b"tkhd") {
+            tkhd_boxes.push(tkhd.clone());
+        }
+        if let Some(mdia) = find_box(&tk, b"mdia") {
+            let md = mp4_children(bytes, mdia, limit);
+            if let Some(mdhd) = find_box(&md, b"mdhd") {
+                dur_targets.push(DurTarget {
+                    content: mdhd.offset + mdhd.header,
+                    end: moov_end,
+                });
+            }
+        }
+    }
+
+    for e in edits {
+        let Some(v) = e.value.as_deref() else {
+            outcomes.push(outcome(
+                e,
+                FieldStatus::Failed,
+                None,
+                Some("cannot remove a stored declaration".into()),
+            ));
+            continue;
+        };
+        match e.key.as_str() {
+            "video.duration" | "video.duration_seconds" | "audio.duration"
+            | "audio.duration_seconds" => match parse_duration_secs(v) {
+                Some(secs) if secs >= 0.0 => {
+                    let mut n = 0;
+                    for t in &dur_targets {
+                        n += poke_mvhd_like(&mut out, t.content, t.end, secs) as usize;
+                    }
+                    // tkhd duration offsets differ from mvhd: v0 +20 u32,
+                    // v1 +28 u64 (after creation/modification/trackid/reserved).
+                    for tkhd in &tkhd_boxes {
+                        let c = tkhd.offset + tkhd.header;
+                        let Some(&ver) = out.get(c) else { continue };
+                        let (dur_at, wide) = match ver {
+                            0 => (c + 20, 4usize),
+                            1 => (c + 28, 8usize),
+                            _ => continue,
+                        };
+                        // track duration lives in *movie* timescale units —
+                        // recover it from mvhd.
+                        if let Some(mvhd) = find_box(&moov_kids, b"mvhd") {
+                            let mc = mvhd.offset + mvhd.header;
+                            let mv = out.get(mc).copied().unwrap_or(0);
+                            let ts_at = if mv == 1 { mc + 20 } else { mc + 12 };
+                            let Some(tsb) = out.get(ts_at..ts_at + 4) else { continue };
+                            let ts = u32::from_be_bytes(tsb.try_into().unwrap());
+                            if ts == 0 {
+                                continue;
+                            }
+                            let units = (secs * ts as f64).round().max(0.0) as u64;
+                            if dur_at + wide <= out.len() {
+                                if wide == 4 {
+                                    out[dur_at..dur_at + 4].copy_from_slice(
+                                        &(units.min(u32::MAX as u64) as u32).to_be_bytes(),
+                                    );
+                                } else {
+                                    out[dur_at..dur_at + 8]
+                                        .copy_from_slice(&units.to_be_bytes());
+                                }
+                                n += 1;
+                            }
+                        }
+                    }
+                    if n == 0 {
+                        outcomes.push(outcome(
+                            e,
+                            FieldStatus::Failed,
+                            None,
+                            Some("mvhd/tkhd atoms not found".into()),
+                        ));
+                    } else {
+                        outcomes.push(outcome(
+                            e,
+                            FieldStatus::Applied,
+                            None,
+                            Some(format!(
+                                "duration declaration patched in {n} atom(s) — stream \
+                                 untouched; players report {v}"
+                            )),
+                        ));
+                    }
+                }
+                _ => outcomes.push(outcome(
+                    e,
+                    FieldStatus::Failed,
+                    None,
+                    Some("expected seconds or h:mm:ss(.s)".into()),
+                )),
+            },
+            "video.width" | "video.height" => match v.trim().parse::<u32>() {
+                Ok(n) if (1..65536).contains(&n) => {
+                    let fixed = n << 16;
+                    let mut n_poked = 0;
+                    for tkhd in &tkhd_boxes {
+                        // tkhd: w/h are the last 8 bytes (16.16 fixed point).
+                        let box_end = tkhd.end(limit);
+                        let at = if e.key == "video.width" {
+                            box_end - 8
+                        } else {
+                            box_end - 4
+                        };
+                        if at + 4 <= out.len() {
+                            out[at..at + 4].copy_from_slice(&fixed.to_be_bytes());
+                            n_poked += 1;
+                        }
+                    }
+                    if n_poked == 0 {
+                        outcomes.push(outcome(
+                            e,
+                            FieldStatus::Failed,
+                            None,
+                            Some("no tkhd display dims to patch".into()),
+                        ));
+                    } else {
+                        outcomes.push(outcome(
+                            e,
+                            FieldStatus::Applied,
+                            None,
+                            Some(
+                                "tkhd display dims patched — coded dims in stsd unchanged; \
+                                 players may show either"
+                                    .into(),
+                            ),
+                        ));
+                    }
+                }
+                _ => outcomes.push(outcome(
+                    e,
+                    FieldStatus::Failed,
+                    None,
+                    Some("expected an integer 1..=65535".into()),
+                )),
+            },
+            "video.fps" => outcomes.push(outcome(
+                e,
+                FieldStatus::Failed,
+                None,
+                Some(
+                    "MP4 frame timing lives in stts tables — patching it re-times \
+                     playback, not just the reported value"
+                        .into(),
+                ),
+            )),
+            _ => outcomes.push(outcome(
+                e,
+                FieldStatus::Failed,
+                None,
+                Some("not a patchable video field".into()),
+            )),
+        }
+    }
+    Ok((out, outcomes))
+}
+
+/// AVI stored-field pokes: `avih` (µs/frame, total frames, display dims)
+/// + `strh` dwLength + `strf` BITMAPINFOHEADER dims.
+fn patch_avi_timing(
+    bytes: &[u8],
+    edits: &[FieldEdit],
+) -> Result<(Vec<u8>, Vec<FieldOutcome>)> {
+    if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"AVI " {
+        return Err(MetaError::new(
+            ErrorCode::CorruptFile,
+            "not a RIFF AVI file (expected 'RIFF....AVI ')",
+        ));
+    }
+    let mut out = bytes.to_vec();
+    let riff_size = u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize;
+    let riff_end = (riff_size + 8).min(bytes.len());
+    let chunks = walk_riff_chunks(bytes, 12, riff_end);
+
+    // Collect poke offsets: avih data, strh data, strf data.
+    let mut avih_data: Option<usize> = None;
+    let mut strh_data: Vec<usize> = Vec::new();
+    let mut strf_data: Vec<usize> = Vec::new();
+    for c in &chunks {
+        if &c.fourcc == b"LIST" {
+            if let Some((t, kids)) = riff_list_children(bytes, c, riff_end) {
+                if &t == b"hdrl" {
+                    for k in &kids {
+                        match &k.fourcc {
+                            b"avih" => avih_data = Some(k.data_range(riff_end).start),
+                            b"LIST" => {
+                                if let Some((st, skids)) =
+                                    riff_list_children(bytes, k, riff_end)
+                                {
+                                    if &st == b"strl" {
+                                        for sk in &skids {
+                                            match &sk.fourcc {
+                                                b"strh" => strh_data
+                                                    .push(sk.data_range(riff_end).start),
+                                                b"strf" => strf_data
+                                                    .push(sk.data_range(riff_end).start),
+                                                _ => {}
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // Fallback: some files keep avih at top level.
+    if avih_data.is_none() {
+        if let Some(c) = chunks.iter().find(|c| &c.fourcc == b"avih") {
+            avih_data = Some(c.data_range(riff_end).start);
+        }
+    }
+    let Some(ah) = avih_data else {
+        let outcomes = edits
+            .iter()
+            .map(|e| outcome(e, FieldStatus::Failed, None, Some("no avih chunk".into())))
+            .collect();
+        return Ok((out, outcomes));
+    };
+
+    fn rd32(buf: &[u8], at: usize) -> Option<u32> {
+        buf.get(at..at + 4)
+            .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
+    }
+
+    let mut outcomes = Vec::with_capacity(edits.len());
+    for e in edits {
+        let Some(v) = e.value.as_deref() else {
+            outcomes.push(outcome(
+                e,
+                FieldStatus::Failed,
+                None,
+                Some("cannot remove a stored declaration".into()),
+            ));
+            continue;
+        };
+        match e.key.as_str() {
+            "video.fps" => match v.trim().parse::<f64>() {
+                Ok(fps) if fps > 0.0 => {
+                    let us = (1e6 / fps).round().max(1.0) as u32;
+                    out[ah..ah + 4].copy_from_slice(&us.to_le_bytes());
+                    // keep strh dwScale/dwRate consistent: rate = fps × scale
+                    for sh in &strh_data {
+                        if let Some(scale) = rd32(&out, sh + 20) {
+                            if scale > 0 {
+                                let rate = (fps * scale as f64).round() as u32;
+                                out[sh + 24..sh + 28].copy_from_slice(&rate.to_le_bytes());
+                            }
+                        }
+                    }
+                    outcomes.push(outcome(
+                        e,
+                        FieldStatus::Applied,
+                        rd32(&out, ah).map(|u| fmt_fps(1e6 / u as f64)),
+                        Some(
+                            "avih frame timing patched — frame data untouched; reported \
+                             fps is now the declared value"
+                                .into(),
+                        ),
+                    ));
+                }
+                _ => outcomes.push(outcome(
+                    e,
+                    FieldStatus::Failed,
+                    None,
+                    Some("expected a positive number".into()),
+                )),
+            },
+            "video.duration" | "video.duration_seconds" => match parse_duration_secs(v) {
+                Some(secs) if secs >= 0.0 => {
+                    let us = rd32(&out, ah).unwrap_or(40000).max(1);
+                    let frames = (secs * 1e6 / us as f64).round().max(0.0) as u32;
+                    out[ah + 16..ah + 20].copy_from_slice(&frames.to_le_bytes());
+                    for sh in &strh_data {
+                        // dwLength is in *stream* units: frames = secs × rate/scale
+                        if let (Some(scale), Some(rate)) = (rd32(&out, sh + 20), rd32(&out, sh + 24)) {
+                            if scale > 0 {
+                                let len = (secs * rate as f64 / scale as f64).round() as u32;
+                                out[sh + 32..sh + 36].copy_from_slice(&len.to_le_bytes());
+                            }
+                        }
+                    }
+                    outcomes.push(outcome(
+                        e,
+                        FieldStatus::Applied,
+                        rd32(&out, ah + 16).map(|f| fmt_secs(f as f64 * us as f64 / 1e6)),
+                        Some(
+                            "avih total-frames patched — stream untouched; players report \
+                             the declared duration"
+                                .into(),
+                        ),
+                    ));
+                }
+                _ => outcomes.push(outcome(
+                    e,
+                    FieldStatus::Failed,
+                    None,
+                    Some("expected seconds or h:mm:ss(.s)".into()),
+                )),
+            },
+            "video.width" | "video.height" => match v.trim().parse::<u32>() {
+                Ok(n) if n >= 1 => {
+                    let at = if e.key == "video.width" { ah + 32 } else { ah + 36 };
+                    out[at..at + 4].copy_from_slice(&n.to_le_bytes());
+                    for sf in &strf_data {
+                        // BITMAPINFOHEADER: biSize(4), biWidth(4), biHeight(4)
+                        let fat = if e.key == "video.width" { sf + 4 } else { sf + 8 };
+                        if fat + 4 <= out.len() {
+                            out[fat..fat + 4]
+                                .copy_from_slice(&(n as i32).to_le_bytes());
+                        }
+                    }
+                    outcomes.push(outcome(
+                        e,
+                        FieldStatus::Applied,
+                        rd32(&out, at).map(|x| x.to_string()),
+                        Some(
+                            "avih/strf dims patched — frame data untouched; readers trusting \
+                             the header report the declared size"
+                                .into(),
+                        ),
+                    ));
+                }
+                _ => outcomes.push(outcome(
+                    e,
+                    FieldStatus::Failed,
+                    None,
+                    Some("expected a positive integer".into()),
+                )),
+            },
+            _ => outcomes.push(outcome(
+                e,
+                FieldStatus::Failed,
+                None,
+                Some("not a patchable video field".into()),
+            )),
+        }
+    }
+    Ok((out, outcomes))
+}
+
+/// Write `val` big-endian into `len` bytes — EBML uint/float pokes keep
+/// the element's byte length so nothing downstream shifts.
+fn ebml_poke_uint(out: &mut [u8], at: usize, len: usize, val: u64) -> bool {
+    if len == 0 || len > 8 || at + len > out.len() {
+        return false;
+    }
+    // All-ones is the "unknown" sentinel — can't be a real value.
+    if val >= (1u64 << (8 * len)) - 1 && len < 8 {
+        return false;
+    }
+    let be = val.to_be_bytes();
+    out[at..at + len].copy_from_slice(&be[8 - len..]);
+    true
+}
+
+/// MKV/WebM pokes: Info→Duration (float), TrackEntry→DefaultDuration
+/// (ns/frame → fps), Video→PixelWidth/Height.
+fn patch_mkv_timing(
+    bytes: &[u8],
+    edits: &[FieldEdit],
+) -> Result<(Vec<u8>, Vec<FieldOutcome>)> {
+    let mut out = bytes.to_vec();
+    let end = bytes.len();
+    let top = walk_ebml(bytes, 0, end);
+    let mut outcomes = Vec::with_capacity(edits.len());
+    let Some(segment) = top.iter().find(|e| e.id == E_SEGMENT).cloned() else {
+        for e in edits {
+            outcomes.push(outcome(
+                e,
+                FieldStatus::Failed,
+                None,
+                Some("no EBML Segment — nothing stored to patch".into()),
+            ));
+        }
+        return Ok((out, outcomes));
+    };
+    let seg_end = segment.offset + segment.total_len(end);
+
+    // Locate: Info/Duration + Timescale, TrackEntries (DefaultDuration,
+    // PixelWidth/Height offsets).
+    let mut dur_el: Option<EbmlElement> = None;
+    let mut timescale = 1_000_000u64;
+    let mut default_durs: Vec<EbmlElement> = Vec::new();
+    let mut pixel_dims: Vec<(EbmlElement, EbmlElement)> = Vec::new();
+    for el in walk_ebml(bytes, segment.offset + segment.header_len, seg_end) {
+        let el_end = el.offset + el.total_len(end);
+        match el.id {
+            E_INFO => {
+                for sub in walk_ebml(bytes, el.offset + el.header_len, el_end) {
+                    match sub.id {
+                        E_TIMESCALE => {
+                            timescale = ebml_uint(sub.content(bytes, el_end))
+                                .unwrap_or(1_000_000)
+                        }
+                        E_DURATION => dur_el = Some(sub.clone()),
+                        _ => {}
+                    }
+                }
+            }
+            E_TRACKS => {
+                for entry in walk_ebml(bytes, el.offset + el.header_len, el_end) {
+                    if entry.id != E_TRACK_ENTRY {
+                        continue;
+                    }
+                    let e_end = entry.offset + entry.total_len(end);
+                    let mut def_dur = None;
+                    let (mut pw, mut ph) = (None, None);
+                    for sub in walk_ebml(bytes, entry.offset + entry.header_len, e_end) {
+                        match sub.id {
+                            E_DEFAULT_DURATION => def_dur = Some(sub.clone()),
+                            E_VIDEO => {
+                                let v_end = sub.offset + sub.total_len(e_end);
+                                for vel in
+                                    walk_ebml(bytes, sub.offset + sub.header_len, v_end)
+                                {
+                                    match vel.id {
+                                        E_PIXEL_WIDTH => pw = Some(vel.clone()),
+                                        E_PIXEL_HEIGHT => ph = Some(vel.clone()),
+                                        _ => {}
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    if let Some(d) = def_dur {
+                        default_durs.push(d);
+                    }
+                    if let (Some(a), Some(b)) = (pw, ph) {
+                        pixel_dims.push((a, b));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    for e in edits {
+        let Some(v) = e.value.as_deref() else {
+            outcomes.push(outcome(
+                e,
+                FieldStatus::Failed,
+                None,
+                Some("cannot remove a stored declaration".into()),
+            ));
+            continue;
+        };
+        match e.key.as_str() {
+            "video.duration" | "video.duration_seconds" => match parse_duration_secs(v) {
+                Some(secs) if secs >= 0.0 => {
+                    let units = secs * 1e9 / timescale.max(1) as f64;
+                    match &dur_el {
+                        Some(d) => {
+                            let at = d.offset + d.header_len;
+                            let ok = match d.data_len {
+                                4 => {
+                                    let b = (units as f32).to_be_bytes();
+                                    if at + 4 <= out.len() {
+                                        out[at..at + 4].copy_from_slice(&b);
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                }
+                                8 => {
+                                    let b = units.to_be_bytes();
+                                    if at + 8 <= out.len() {
+                                        out[at..at + 8].copy_from_slice(&b);
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                }
+                                _ => false,
+                            };
+                            if ok {
+                                outcomes.push(outcome(
+                                    e,
+                                    FieldStatus::Applied,
+                                    None,
+                                    Some(
+                                        "Segment Duration patched — stream untouched; \
+                                         players report the declared length"
+                                            .into(),
+                                    ),
+                                ));
+                            } else {
+                                outcomes.push(outcome(
+                                    e,
+                                    FieldStatus::Failed,
+                                    None,
+                                    Some("Duration element write out of bounds".into()),
+                                ));
+                            }
+                        }
+                        None => outcomes.push(outcome(
+                            e,
+                            FieldStatus::Failed,
+                            None,
+                            Some("Segment has no stored Duration element".into()),
+                        )),
+                    }
+                }
+                _ => outcomes.push(outcome(
+                    e,
+                    FieldStatus::Failed,
+                    None,
+                    Some("expected seconds or h:mm:ss(.s)".into()),
+                )),
+            },
+            "video.fps" => match v.trim().parse::<f64>() {
+                Ok(fps) if fps > 0.0 => {
+                    let ns = (1e9 / fps).round().max(1.0) as u64;
+                    let mut n = 0;
+                    for d in &default_durs {
+                        n += ebml_poke_uint(
+                            &mut out,
+                            d.offset + d.header_len,
+                            d.data_len as usize,
+                            ns,
+                        ) as usize;
+                    }
+                    if n == 0 {
+                        outcomes.push(outcome(
+                            e,
+                            FieldStatus::Failed,
+                            None,
+                            Some(if default_durs.is_empty() {
+                                "no DefaultDuration element — fps isn't declared".into()
+                            } else {
+                                "value doesn't fit the stored element's byte length".into()
+                            }),
+                        ));
+                    } else {
+                        outcomes.push(outcome(
+                            e,
+                            FieldStatus::Applied,
+                            None,
+                            Some(
+                                "DefaultDuration patched — frame timing declaration only"
+                                    .into(),
+                            ),
+                        ));
+                    }
+                }
+                _ => outcomes.push(outcome(
+                    e,
+                    FieldStatus::Failed,
+                    None,
+                    Some("expected a positive number".into()),
+                )),
+            },
+            "video.width" | "video.height" => match v.trim().parse::<u64>() {
+                Ok(n) if n >= 1 => {
+                    let mut n_poked = 0;
+                    let mut too_small = false;
+                    for (pw, ph) in &pixel_dims {
+                        let el = if e.key == "video.width" { pw } else { ph };
+                        if ebml_poke_uint(
+                            &mut out,
+                            el.offset + el.header_len,
+                            el.data_len as usize,
+                            n,
+                        ) {
+                            n_poked += 1;
+                        } else {
+                            too_small = true;
+                        }
+                    }
+                    if n_poked == 0 {
+                        outcomes.push(outcome(
+                            e,
+                            FieldStatus::Failed,
+                            None,
+                            Some(if pixel_dims.is_empty() {
+                                "no PixelWidth/Height elements declared".into()
+                            } else if too_small {
+                                "value doesn't fit the stored element's byte length".into()
+                            } else {
+                                "dims poke failed".into()
+                            }),
+                        ));
+                    } else {
+                        outcomes.push(outcome(
+                            e,
+                            FieldStatus::Applied,
+                            None,
+                            Some(
+                                "pixel dims patched — coded frames untouched; players may \
+                                 show either"
+                                    .into(),
+                            ),
+                        ));
+                    }
+                }
+                _ => outcomes.push(outcome(
+                    e,
+                    FieldStatus::Failed,
+                    None,
+                    Some("expected a positive integer".into()),
+                )),
+            },
+            _ => outcomes.push(outcome(
+                e,
+                FieldStatus::Failed,
+                None,
+                Some("not a patchable video field".into()),
+            )),
+        }
+    }
+    Ok((out, outcomes))
+}
+
+/// `audio.duration`/`audio.duration_seconds` on M4a — it's an MP4
+/// container, so the mvhd patch path applies.
+pub(crate) fn patch_m4a_duration(
+    bytes: &[u8],
+    edits: &[FieldEdit],
+) -> Result<(Vec<u8>, Vec<FieldOutcome>)> {
+    patch_mp4_timing(bytes, edits)
+}
+
+// ===========================================================================
 // public API
 // ===========================================================================
 
@@ -1374,23 +2107,57 @@ pub fn read(path: &Path) -> Result<Vec<MetaField>> {
 }
 
 pub fn apply(kind: FileKind, bytes: &[u8], edits: &[FieldEdit]) -> Result<(Vec<u8>, Vec<FieldOutcome>)> {
-    match kind {
-        FileKind::Mp4 | FileKind::M4a => apply_mp4(bytes, edits),
+    // Timing/dims are stored declarations — they patch regardless of
+    // edit mode (there is no content transform for video streams).
+    let (timing, tags): (Vec<_>, Vec<_>) = edits
+        .iter()
+        .cloned()
+        .partition(|e| is_timing_key(&e.key));
+    let mut outcomes = Vec::new();
+    let mut bytes = bytes.to_vec();
+    if !timing.is_empty() {
+        let (b, o) = match kind {
+            FileKind::Mp4 | FileKind::M4a => patch_mp4_timing(&bytes, &timing)?,
+            FileKind::Avi => patch_avi_timing(&bytes, &timing)?,
+            FileKind::Mkv => patch_mkv_timing(&bytes, &timing)?,
+            _ => (
+                bytes.clone(),
+                timing
+                    .iter()
+                    .map(|e| {
+                        outcome(
+                            e,
+                            FieldStatus::Failed,
+                            None,
+                            Some(format!("no stored declaration in {} files", kind.as_str())),
+                        )
+                    })
+                    .collect(),
+            ),
+        };
+        bytes = b;
+        outcomes.extend(o);
+    }
+    if tags.is_empty() {
+        return Ok((bytes, outcomes));
+    }
+    let (b, o) = match kind {
+        FileKind::Mp4 | FileKind::M4a => apply_mp4(&bytes, &tags)?,
         FileKind::Mkv => {
             // Matroska tag writing isn't implemented; report per-field.
-            let olds = read_mkv_bytes(bytes);
-            let outcomes = edits
+            let olds = read_mkv_bytes(&bytes);
+            let outcomes = tags
                 .iter()
                 .map(|e| {
                     let old = field_def(&e.key).and_then(|d| get_val(&olds, d.key));
                     outcome(e, FieldStatus::Failed, old, Some("mkv tag writing not supported".into()))
                 })
                 .collect();
-            Ok((bytes.to_vec(), outcomes))
+            (bytes.clone(), outcomes)
         }
-        FileKind::Avi => apply_avi(bytes, edits),
+        FileKind::Avi => apply_avi(&bytes, &tags)?,
         other => {
-            let outcomes = edits
+            let outcomes = tags
                 .iter()
                 .map(|e| {
                     outcome(
@@ -1401,7 +2168,10 @@ pub fn apply(kind: FileKind, bytes: &[u8], edits: &[FieldEdit]) -> Result<(Vec<u
                     )
                 })
                 .collect();
-            Ok((bytes.to_vec(), outcomes))
+            (bytes.clone(), outcomes)
         }
-    }
+    };
+    bytes = b;
+    outcomes.extend(o);
+    Ok((bytes, outcomes))
 }

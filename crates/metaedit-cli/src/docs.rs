@@ -143,7 +143,7 @@ const COMMANDS: &[(&str, &str, &str, &str)] = &[
     (
         "metaedit set FILE --set K=V ... [--remove K ...]",
         "Apply edits. In-place first; falls back to a sibling copy on failure.",
-        "--set K=V · --remove K · --output PATH · --no-copy · --dry-run · --no-history · --json",
+        "--set K=V · --remove K · --mode auto|content|patch · --output PATH · --no-copy · --dry-run · --no-history · --json",
         "metaedit set photo.jpg -s exif.artist=\"Jane Doe\" -s fs.modified=\"2020-01-01 10:00:00\"",
     ),
     (
@@ -431,6 +431,15 @@ footer {{
     <div class="step alt">failed? write name.copy1.ext</div>
   </div>
   <div class="cards2">
+    <div class="card"><h3>Two edit modes</h3>
+      <p><code>--mode content</code> makes the file <em>become</em> the value —
+      images re-encode to the new dimensions, formats transcode. <code>--mode
+      patch</code> rewrites only the <em>stored declaration</em> in the header
+      (IHDR dims, mvhd duration, app.xml stats…) and leaves content bytes
+      untouched, so the file reports a value it may not physically hold.
+      <code>--mode auto</code> (default) picks per field: transform where one
+      exists, patch where only a declaration exists. <code>file.size</code>
+      can't be patched — the OS reports the real byte count.</p></div>
     <div class="card"><h3>History</h3>
       <p>Before every mutation the file is snapshotted into
       <code>%LOCALAPPDATA%/metaedit/history/</code> and an entry is appended to a

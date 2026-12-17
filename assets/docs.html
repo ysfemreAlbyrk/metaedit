@@ -136,9 +136,9 @@ footer {
      MP4 · MKV/WebM · AVI · DOCX/XLSX/PPTX · ODT/ODS/ODP · EPUB · ZIP · RAR · 7z ·
      EXE/DLL · TTF/OTF/TTC · SVG</p>
   <div class="meta">
-    <span class="pill">v0.3.0</span>
-    <span class="pill">158 registered fields</span>
-    <span class="pill">generated 2026-12-17 14:38</span>
+    <span class="pill">v0.4.0</span>
+    <span class="pill">165 registered fields</span>
+    <span class="pill">generated 2026-12-17 16:39</span>
   </div>
 </header>
 
@@ -158,7 +158,7 @@ footer {
 </div><div class="cmd">
 <h3><code>metaedit set FILE --set K=V ... [--remove K ...]</code></h3>
 <p>Apply edits. In-place first; falls back to a sibling copy on failure.</p>
-<p class="flags">--set K=V · --remove K · --output PATH · --no-copy · --dry-run · --no-history · --json</p>
+<p class="flags">--set K=V · --remove K · --mode auto|content|patch · --output PATH · --no-copy · --dry-run · --no-history · --json</p>
 <pre><button class="copy" title="copy">copy</button>metaedit set photo.jpg -s exif.artist=&quot;Jane Doe&quot; -s fs.modified=&quot;2020-01-01 10:00:00&quot;</pre>
 </div><div class="cmd">
 <h3><code>metaedit schema [--kind K] [--writable]</code></h3>
@@ -276,49 +276,49 @@ footer {
 <td><span class="kind">integer</span></td>
 <td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">jpeg, png, webp, tiff, gif</td>
-<td>Pixel width — setting resizes and re-encodes the image (aspect kept when height unset; lossy for JPEG/WebP, drops embedded metadata).</td>
+<td>Pixel width — content mode resizes and re-encodes (aspect kept when height unset; lossy for JPEG/WebP). Patch mode rewrites the declared dims only.</td>
 <td><code>4000</code></td>
 </tr><tr id="f-image.height">
 <td><code class="k">image.height</code><div class="lbl">Image Height</div></td>
 <td><span class="kind">integer</span></td>
 <td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">jpeg, png, webp, tiff, gif</td>
-<td>Pixel height — setting resizes and re-encodes the image (aspect kept when width unset; lossy for JPEG/WebP, drops embedded metadata).</td>
+<td>Pixel height — content mode resizes and re-encodes (aspect kept when width unset; lossy for JPEG/WebP). Patch mode rewrites the declared dims only.</td>
 <td><code>3000</code></td>
 </tr><tr id="f-image.megapixels">
 <td><code class="k">image.megapixels</code><div class="lbl">Megapixels</div></td>
 <td><span class="kind">decimal</span></td>
 <td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">jpeg, png, webp, tiff, gif</td>
-<td>width × height in megapixels — setting resizes to that pixel count, keeping the aspect ratio.</td>
+<td>width × height in megapixels — content mode resizes to that pixel count keeping aspect; patch mode rewrites the declared dims only.</td>
 <td><code>12.0</code></td>
 </tr><tr id="f-image.bit_depth">
 <td><code class="k">image.bit_depth</code><div class="lbl">Bit Depth</div></td>
 <td><span class="kind">text</span></td>
 <td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">jpeg, png, webp, tiff, gif</td>
-<td>Bits per channel — set to 8 or 16 (16-bit needs PNG/TIFF; JPEG/GIF/WebP stay 8).</td>
+<td>Bits per channel — content mode re-encodes (8 or 16; 16 needs PNG/TIFF). Patch mode rewrites the declared depth only.</td>
 <td><code>8</code></td>
 </tr><tr id="f-image.color_type">
 <td><code class="k">image.color_type</code><div class="lbl">Color Type</div></td>
 <td><span class="kind">text</span></td>
 <td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">jpeg, png, webp, tiff, gif</td>
-<td>Color model — set to grayscale, grayscale + alpha, rgb, rgba or indexed (re-encodes; alpha drops on JPEG).</td>
+<td>Color model — content mode re-encodes (grayscale, gray+alpha, rgb, rgba, indexed; alpha drops on JPEG). Patch mode rewrites the declared type where one exists (PNG/TIFF).</td>
 <td><code>RGBA</code></td>
 </tr><tr id="f-image.interlace">
 <td><code class="k">image.interlace</code><div class="lbl">Interlace</div></td>
 <td><span class="kind">text</span></td>
 <td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">jpeg, png, webp, tiff, gif</td>
-<td>Interlacing — 'progressive/interlaced' or 'baseline/non-interlaced' (JPEG: progressive scans; GIF: interlaced flag; PNG Adam7 not encodable).</td>
+<td>Interlacing — content mode re-encodes (JPEG progressive, GIF flag). Patch mode flips the declared flag (PNG IHDR, JPEG SOF marker, GIF descriptor).</td>
 <td><code>Non-Interlaced</code></td>
 </tr><tr id="f-image.compression">
 <td><code class="k">image.compression</code><div class="lbl">Compression</div></td>
 <td><span class="kind">text</span></td>
 <td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">jpeg, png, webp, tiff, gif</td>
-<td>Compression — PNG: fast/default/best/uncompressed (or 0-9); JPEG: quality 1-100.</td>
+<td>Compression — content mode re-encodes (PNG level, JPEG quality). Patch mode rewrites the declared tag (TIFF only — PNG/JPEG store none).</td>
 <td><code>Deflate</code></td>
 </tr></tbody></table></section><section class="ns" id="ns-exif">
 <h2><span class="nsbadge" style="--c:#3fd5ba">exif</span> <span class="nscount">22 fields</span></h2>
@@ -768,16 +768,16 @@ footer {
 </tr><tr id="f-audio.duration">
 <td><code class="k">audio.duration</code><div class="lbl">Duration</div></td>
 <td><span class="kind">text</span></td>
-<td><span class="rw ro">read&#8209;only</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">mp3, flac, ogg, m4a, wav</td>
-<td>Playback length, human readable.</td>
+<td>Playback length, human readable. Stored declaration — writable on MP4 containers (m4a); derived on pcm streams.</td>
 <td><code>5:55</code></td>
 </tr><tr id="f-audio.duration_seconds">
 <td><code class="k">audio.duration_seconds</code><div class="lbl">Duration (seconds)</div></td>
 <td><span class="kind">decimal</span></td>
-<td><span class="rw ro">read&#8209;only</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">mp3, flac, ogg, m4a, wav</td>
-<td>Playback length in seconds.</td>
+<td>Playback length in seconds. Stored declaration — writable on MP4 containers (m4a); derived on pcm streams.</td>
 <td><code>355.1</code></td>
 </tr><tr id="f-audio.bitrate_kbps">
 <td><code class="k">audio.bitrate_kbps</code><div class="lbl">Bitrate</div></td>
@@ -892,37 +892,37 @@ footer {
 </tr><tr id="f-video.duration_seconds">
 <td><code class="k">video.duration_seconds</code><div class="lbl">Duration (seconds)</div></td>
 <td><span class="kind">decimal</span></td>
-<td><span class="rw ro">read&#8209;only</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">mp4, mkv, avi</td>
-<td>Playback length in seconds.</td>
+<td>Playback length in seconds. Stored declaration — patched in mvhd/avih/Segment Duration; stream untouched.</td>
 <td><code>5420.4</code></td>
 </tr><tr id="f-video.duration">
 <td><code class="k">video.duration</code><div class="lbl">Duration</div></td>
 <td><span class="kind">text</span></td>
-<td><span class="rw ro">read&#8209;only</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">mp4, mkv, avi</td>
-<td>Playback length, human readable.</td>
+<td>Playback length, human readable (also accepts h:mm:ss or seconds when writing). Stored declaration.</td>
 <td><code>1:30:20</code></td>
 </tr><tr id="f-video.width">
 <td><code class="k">video.width</code><div class="lbl">Width</div></td>
 <td><span class="kind">integer</span></td>
-<td><span class="rw ro">read&#8209;only</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">mp4, mkv, avi</td>
-<td>Video frame width in pixels.</td>
+<td>Display width in pixels. Stored declaration — patched in tkhd/avih/PixelWidth; coded frames untouched.</td>
 <td><code>1920</code></td>
 </tr><tr id="f-video.height">
 <td><code class="k">video.height</code><div class="lbl">Height</div></td>
 <td><span class="kind">integer</span></td>
-<td><span class="rw ro">read&#8209;only</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">mp4, mkv, avi</td>
-<td>Video frame height in pixels.</td>
+<td>Display height in pixels. Stored declaration — patched in tkhd/avih/PixelHeight; coded frames untouched.</td>
 <td><code>1080</code></td>
 </tr><tr id="f-video.fps">
 <td><code class="k">video.fps</code><div class="lbl">Frame Rate</div></td>
 <td><span class="kind">decimal</span></td>
-<td><span class="rw ro">read&#8209;only</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">mp4, mkv, avi</td>
-<td>Average frames per second.</td>
+<td>Average frames per second. Stored declaration — writable on AVI (avih) and MKV (DefaultDuration); MP4 keeps real timing in stts.</td>
 <td><code>23.976</code></td>
 </tr><tr id="f-video.codec">
 <td><code class="k">video.codec</code><div class="lbl">Codec</div></td>
@@ -939,7 +939,7 @@ footer {
 <td>Metadata container used (ilst, EBML Tags, AVI INFO…).</td>
 <td><code>MP4 ilst</code></td>
 </tr></tbody></table></section><section class="ns" id="ns-office">
-<h2><span class="nsbadge" style="--c:#78a0eb">office</span> <span class="nscount">13 fields</span></h2>
+<h2><span class="nsbadge" style="--c:#78a0eb">office</span> <span class="nscount">20 fields</span></h2>
 <p class="blurb">Office document properties — OOXML core/app.xml and ODF meta.xml.</p>
 <table>
 <thead><tr><th>Key</th><th>Type</th><th>Access</th><th>Applies to</th><th>Description</th><th>Example</th></tr></thead>
@@ -1034,6 +1034,55 @@ footer {
 <td class="dim">office</td>
 <td>Company name (app.xml, OOXML only).</td>
 <td>—</td>
+</tr><tr id="f-office.page_count">
+<td><code class="k">office.page_count</code><div class="lbl">Page Count</div></td>
+<td><span class="kind">integer</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">office</td>
+<td>Declared page count (app.xml Pages, OOXML only).</td>
+<td><code>42</code></td>
+</tr><tr id="f-office.word_count">
+<td><code class="k">office.word_count</code><div class="lbl">Word Count</div></td>
+<td><span class="kind">integer</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">office</td>
+<td>Declared word count (app.xml Words, OOXML only).</td>
+<td><code>1337</code></td>
+</tr><tr id="f-office.character_count">
+<td><code class="k">office.character_count</code><div class="lbl">Character Count</div></td>
+<td><span class="kind">integer</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">office</td>
+<td>Declared character count (app.xml Characters, OOXML only).</td>
+<td><code>9000</code></td>
+</tr><tr id="f-office.paragraph_count">
+<td><code class="k">office.paragraph_count</code><div class="lbl">Paragraph Count</div></td>
+<td><span class="kind">integer</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">office</td>
+<td>Declared paragraph count (app.xml Paragraphs, OOXML only).</td>
+<td><code>128</code></td>
+</tr><tr id="f-office.slide_count">
+<td><code class="k">office.slide_count</code><div class="lbl">Slide Count</div></td>
+<td><span class="kind">integer</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">office</td>
+<td>Declared slide count (app.xml Slides, OOXML only).</td>
+<td><code>24</code></td>
+</tr><tr id="f-office.line_count">
+<td><code class="k">office.line_count</code><div class="lbl">Line Count</div></td>
+<td><span class="kind">integer</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">office</td>
+<td>Declared line count (app.xml Lines, OOXML only).</td>
+<td><code>512</code></td>
+</tr><tr id="f-office.total_editing_time">
+<td><code class="k">office.total_editing_time</code><div class="lbl">Total Editing Time</div></td>
+<td><span class="kind">integer</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
+<td class="dim">office</td>
+<td>Declared cumulative editing time in minutes (app.xml TotalTime, OOXML only).</td>
+<td><code>480</code></td>
 </tr></tbody></table></section><section class="ns" id="ns-epub">
 <h2><span class="nsbadge" style="--c:#c8a06e">epub</span> <span class="nscount">9 fields</span></h2>
 <p class="blurb">EPUB package-document metadata (OPF dc:* elements).</p>
@@ -1295,9 +1344,9 @@ footer {
 </tr><tr id="f-font.units_per_em">
 <td><code class="k">font.units_per_em</code><div class="lbl">Units Per Em</div></td>
 <td><span class="kind">integer</span></td>
-<td><span class="rw ro">read&#8209;only</span></td>
+<td><span class="rw ok">read&nbsp;/&nbsp;write</span></td>
 <td class="dim">font</td>
-<td>Design units per em (head table).</td>
+<td>Design units per em (head table). Stored declaration — patched with checksum fixup; rasterizers rescale to the declared grid.</td>
 <td><code>2048</code></td>
 </tr><tr id="f-font.format">
 <td><code class="k">font.format</code><div class="lbl">Format</div></td>
@@ -1414,6 +1463,15 @@ footer {
     <div class="step alt">failed? write name.copy1.ext</div>
   </div>
   <div class="cards2">
+    <div class="card"><h3>Two edit modes</h3>
+      <p><code>--mode content</code> makes the file <em>become</em> the value —
+      images re-encode to the new dimensions, formats transcode. <code>--mode
+      patch</code> rewrites only the <em>stored declaration</em> in the header
+      (IHDR dims, mvhd duration, app.xml stats…) and leaves content bytes
+      untouched, so the file reports a value it may not physically hold.
+      <code>--mode auto</code> (default) picks per field: transform where one
+      exists, patch where only a declaration exists. <code>file.size</code>
+      can't be patched — the OS reports the real byte count.</p></div>
     <div class="card"><h3>History</h3>
       <p>Before every mutation the file is snapshotted into
       <code>%LOCALAPPDATA%/metaedit/history/</code> and an entry is appended to a
@@ -2137,7 +2195,7 @@ metaedit set file --set k=v --dry-run --json</pre>
     "writable": true
   },
   {
-    "description": "Pixel width — setting resizes and re-encodes the image (aspect kept when height unset; lossy for JPEG/WebP, drops embedded metadata).",
+    "description": "Pixel width — content mode resizes and re-encodes (aspect kept when height unset; lossy for JPEG/WebP). Patch mode rewrites the declared dims only.",
     "example": "4000",
     "key": "image.width",
     "kinds": [
@@ -2153,7 +2211,7 @@ metaedit set file --set k=v --dry-run --json</pre>
     "writable": true
   },
   {
-    "description": "Pixel height — setting resizes and re-encodes the image (aspect kept when width unset; lossy for JPEG/WebP, drops embedded metadata).",
+    "description": "Pixel height — content mode resizes and re-encodes (aspect kept when width unset; lossy for JPEG/WebP). Patch mode rewrites the declared dims only.",
     "example": "3000",
     "key": "image.height",
     "kinds": [
@@ -2169,7 +2227,7 @@ metaedit set file --set k=v --dry-run --json</pre>
     "writable": true
   },
   {
-    "description": "width × height in megapixels — setting resizes to that pixel count, keeping the aspect ratio.",
+    "description": "width × height in megapixels — content mode resizes to that pixel count keeping aspect; patch mode rewrites the declared dims only.",
     "example": "12.0",
     "key": "image.megapixels",
     "kinds": [
@@ -2185,7 +2243,7 @@ metaedit set file --set k=v --dry-run --json</pre>
     "writable": true
   },
   {
-    "description": "Bits per channel — set to 8 or 16 (16-bit needs PNG/TIFF; JPEG/GIF/WebP stay 8).",
+    "description": "Bits per channel — content mode re-encodes (8 or 16; 16 needs PNG/TIFF). Patch mode rewrites the declared depth only.",
     "example": "8",
     "key": "image.bit_depth",
     "kinds": [
@@ -2201,7 +2259,7 @@ metaedit set file --set k=v --dry-run --json</pre>
     "writable": true
   },
   {
-    "description": "Color model — set to grayscale, grayscale + alpha, rgb, rgba or indexed (re-encodes; alpha drops on JPEG).",
+    "description": "Color model — content mode re-encodes (grayscale, gray+alpha, rgb, rgba, indexed; alpha drops on JPEG). Patch mode rewrites the declared type where one exists (PNG/TIFF).",
     "example": "RGBA",
     "key": "image.color_type",
     "kinds": [
@@ -2217,7 +2275,7 @@ metaedit set file --set k=v --dry-run --json</pre>
     "writable": true
   },
   {
-    "description": "Interlacing — 'progressive/interlaced' or 'baseline/non-interlaced' (JPEG: progressive scans; GIF: interlaced flag; PNG Adam7 not encodable).",
+    "description": "Interlacing — content mode re-encodes (JPEG progressive, GIF flag). Patch mode flips the declared flag (PNG IHDR, JPEG SOF marker, GIF descriptor).",
     "example": "Non-Interlaced",
     "key": "image.interlace",
     "kinds": [
@@ -2233,7 +2291,7 @@ metaedit set file --set k=v --dry-run --json</pre>
     "writable": true
   },
   {
-    "description": "Compression — PNG: fast/default/best/uncompressed (or 0-9); JPEG: quality 1-100.",
+    "description": "Compression — content mode re-encodes (PNG level, JPEG quality). Patch mode rewrites the declared tag (TIFF only — PNG/JPEG store none).",
     "example": "Deflate",
     "key": "image.compression",
     "kinds": [
@@ -2540,7 +2598,7 @@ metaedit set file --set k=v --dry-run --json</pre>
     "writable": true
   },
   {
-    "description": "Playback length, human readable.",
+    "description": "Playback length, human readable. Stored declaration — writable on MP4 containers (m4a); derived on pcm streams.",
     "example": "5:55",
     "key": "audio.duration",
     "kinds": [
@@ -2553,10 +2611,10 @@ metaedit set file --set k=v --dry-run --json</pre>
     "label": "Duration",
     "namespace": "audio",
     "value_kind": "text",
-    "writable": false
+    "writable": true
   },
   {
-    "description": "Playback length in seconds.",
+    "description": "Playback length in seconds. Stored declaration — writable on MP4 containers (m4a); derived on pcm streams.",
     "example": "355.1",
     "key": "audio.duration_seconds",
     "kinds": [
@@ -2569,7 +2627,7 @@ metaedit set file --set k=v --dry-run --json</pre>
     "label": "Duration (seconds)",
     "namespace": "audio",
     "value_kind": "decimal",
-    "writable": false
+    "writable": true
   },
   {
     "description": "Overall bitrate in kbit/s.",
@@ -2794,7 +2852,7 @@ metaedit set file --set k=v --dry-run --json</pre>
     "writable": true
   },
   {
-    "description": "Playback length in seconds.",
+    "description": "Playback length in seconds. Stored declaration — patched in mvhd/avih/Segment Duration; stream untouched.",
     "example": "5420.4",
     "key": "video.duration_seconds",
     "kinds": [
@@ -2805,10 +2863,10 @@ metaedit set file --set k=v --dry-run --json</pre>
     "label": "Duration (seconds)",
     "namespace": "video",
     "value_kind": "decimal",
-    "writable": false
+    "writable": true
   },
   {
-    "description": "Playback length, human readable.",
+    "description": "Playback length, human readable (also accepts h:mm:ss or seconds when writing). Stored declaration.",
     "example": "1:30:20",
     "key": "video.duration",
     "kinds": [
@@ -2819,10 +2877,10 @@ metaedit set file --set k=v --dry-run --json</pre>
     "label": "Duration",
     "namespace": "video",
     "value_kind": "text",
-    "writable": false
+    "writable": true
   },
   {
-    "description": "Video frame width in pixels.",
+    "description": "Display width in pixels. Stored declaration — patched in tkhd/avih/PixelWidth; coded frames untouched.",
     "example": "1920",
     "key": "video.width",
     "kinds": [
@@ -2833,10 +2891,10 @@ metaedit set file --set k=v --dry-run --json</pre>
     "label": "Width",
     "namespace": "video",
     "value_kind": "integer",
-    "writable": false
+    "writable": true
   },
   {
-    "description": "Video frame height in pixels.",
+    "description": "Display height in pixels. Stored declaration — patched in tkhd/avih/PixelHeight; coded frames untouched.",
     "example": "1080",
     "key": "video.height",
     "kinds": [
@@ -2847,10 +2905,10 @@ metaedit set file --set k=v --dry-run --json</pre>
     "label": "Height",
     "namespace": "video",
     "value_kind": "integer",
-    "writable": false
+    "writable": true
   },
   {
-    "description": "Average frames per second.",
+    "description": "Average frames per second. Stored declaration — writable on AVI (avih) and MKV (DefaultDuration); MP4 keeps real timing in stts.",
     "example": "23.976",
     "key": "video.fps",
     "kinds": [
@@ -2861,7 +2919,7 @@ metaedit set file --set k=v --dry-run --json</pre>
     "label": "Frame Rate",
     "namespace": "video",
     "value_kind": "decimal",
-    "writable": false
+    "writable": true
   },
   {
     "description": "Primary video codec (h264, hevc, vp9…).",
@@ -3045,6 +3103,90 @@ metaedit set file --set k=v --dry-run --json</pre>
     "label": "Company",
     "namespace": "office",
     "value_kind": "text",
+    "writable": true
+  },
+  {
+    "description": "Declared page count (app.xml Pages, OOXML only).",
+    "example": "42",
+    "key": "office.page_count",
+    "kinds": [
+      "office"
+    ],
+    "label": "Page Count",
+    "namespace": "office",
+    "value_kind": "integer",
+    "writable": true
+  },
+  {
+    "description": "Declared word count (app.xml Words, OOXML only).",
+    "example": "1337",
+    "key": "office.word_count",
+    "kinds": [
+      "office"
+    ],
+    "label": "Word Count",
+    "namespace": "office",
+    "value_kind": "integer",
+    "writable": true
+  },
+  {
+    "description": "Declared character count (app.xml Characters, OOXML only).",
+    "example": "9000",
+    "key": "office.character_count",
+    "kinds": [
+      "office"
+    ],
+    "label": "Character Count",
+    "namespace": "office",
+    "value_kind": "integer",
+    "writable": true
+  },
+  {
+    "description": "Declared paragraph count (app.xml Paragraphs, OOXML only).",
+    "example": "128",
+    "key": "office.paragraph_count",
+    "kinds": [
+      "office"
+    ],
+    "label": "Paragraph Count",
+    "namespace": "office",
+    "value_kind": "integer",
+    "writable": true
+  },
+  {
+    "description": "Declared slide count (app.xml Slides, OOXML only).",
+    "example": "24",
+    "key": "office.slide_count",
+    "kinds": [
+      "office"
+    ],
+    "label": "Slide Count",
+    "namespace": "office",
+    "value_kind": "integer",
+    "writable": true
+  },
+  {
+    "description": "Declared line count (app.xml Lines, OOXML only).",
+    "example": "512",
+    "key": "office.line_count",
+    "kinds": [
+      "office"
+    ],
+    "label": "Line Count",
+    "namespace": "office",
+    "value_kind": "integer",
+    "writable": true
+  },
+  {
+    "description": "Declared cumulative editing time in minutes (app.xml TotalTime, OOXML only).",
+    "example": "480",
+    "key": "office.total_editing_time",
+    "kinds": [
+      "office"
+    ],
+    "label": "Total Editing Time",
+    "namespace": "office",
+    "value_kind": "integer",
     "writable": true
   },
   {
@@ -3466,7 +3608,7 @@ metaedit set file --set k=v --dry-run --json</pre>
     "writable": true
   },
   {
-    "description": "Design units per em (head table).",
+    "description": "Design units per em (head table). Stored declaration — patched with checksum fixup; rasterizers rescale to the declared grid.",
     "example": "2048",
     "key": "font.units_per_em",
     "kinds": [
@@ -3475,7 +3617,7 @@ metaedit set file --set k=v --dry-run --json</pre>
     "label": "Units Per Em",
     "namespace": "font",
     "value_kind": "integer",
-    "writable": false
+    "writable": true
   },
   {
     "description": "SFNT flavor (TrueType, OpenType/CFF, collection).",

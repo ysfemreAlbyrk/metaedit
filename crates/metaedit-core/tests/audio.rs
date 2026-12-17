@@ -382,7 +382,8 @@ fn audio_readonly_fields_fail_per_field() {
 
     let dur = outcomes.iter().find(|o| o.key == "audio.duration").unwrap();
     assert_eq!(dur.status, FieldStatus::Failed);
-    assert!(dur.message.as_deref().unwrap().contains("read-only"));
+    // MP3 duration is derived from the bitstream — nothing stored to poke.
+    assert!(dur.message.as_deref().unwrap().contains("derived"));
     let title = outcomes.iter().find(|o| o.key == "audio.title").unwrap();
     assert_eq!(title.status, FieldStatus::Applied);
     assert_eq!(title.old.as_deref(), Some("Test Song"));

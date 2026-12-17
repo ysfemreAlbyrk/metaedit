@@ -637,3 +637,97 @@ fn mkv_structure() {
     assert!(st.preview.as_deref().unwrap_or("").contains("TITLE"));
     assert_eq!(rep.trailing_bytes, 0);
 }
+
+// ===========================================================================
+// Patch mode — stored declarations rewritten, content bytes untouched
+// ===========================================================================
+
+fn set_mode(
+    path: &Path,
+    edits: Vec<FieldEdit>,
+    mode: metaedit_core::EditMode,
+) -> metaedit_core::EditReport {
+    apply_edits(path, &edits, &EditOptions { mode, ..EditOptions::default() }).unwrap()
+}
+
+#[test]
+fn avi_patch_mode_pokes_header_facts() {
+    let dir = workdir("avi-patch");
+    let file = dir.join("clip.avi");
+    let orig = avi_bytes();
+    std::fs::write(&file, &orig).unwrap();
+
+    let report = set_mode(
+        &file,
+        vec![
+            FieldEdit { key: "video.width".into(), value: Some("1920".into()) },
+            FieldEdit { key: "video.height".into(), value: Some("1080".into()) },
+            FieldEdit { key: "video.fps".into(), value: Some("30".into()) },
+            FieldEdit { key: "video.duration_seconds".into(), value: Some("120".into()) },
+        ],
+        metaedit_core::EditMode::Patch,
+    );
+    assert!(report.ok(), "outcomes: {:?}", report.outcomes);
+
+    // the file reports the new declarations…
+    let insp = inspect(&file).unwrap();
+    assert_eq!(field(&insp, "video.width"), Some("1920"));
+    assert_eq!(field(&insp, "video.height"), Some("1080"));
+    assert_eq!(field(&insp, "video.fps"), Some("30"));
+    // µs/frame is quantized to 33333 for 30fps — 3600 declared frames at
+    // that step reads back 119.9988s, honestly.
+    assert_eq!(field(&insp, "video.duration_seconds"), Some("119.999"));
+
+    // …yet not a single byte was added — frame data is literally the same.
+    let new = std::fs::read(&file).unwrap();
+    assert_eq!(new.len(), orig.len());
+    // every diff must sit inside avih/strh/strf headers; the movi payload
+    // (16×0xAB, 8×0xCD markers) is untouched.
+    let diffs: Vec<usize> = (0..orig.len()).filter(|&i| orig[i] != new[i]).collect();
+    let movi_pos = orig.windows(4).position(|w| w == b"movi").unwrap();
+    assert!(diffs.iter().all(|&i| i < movi_pos), "diffs inside movi: {diffs:?}");
+}
+
+#[test]
+fn mp4_patch_mode_rewrites_timing_atoms() {
+    let dir = workdir("mp4-patch");
+    let file = dir.join("clip.mp4");
+    let orig = mp4_bytes();
+    std::fs::write(&file, &orig).unwrap();
+
+    let report = set_mode(
+        &file,
+        vec![
+            FieldEdit { key: "video.duration_seconds".into(), value: Some("30".into()) },
+            FieldEdit { key: "video.width".into(), value: Some("1280".into()) },
+            FieldEdit { key: "video.height".into(), value: Some("720".into()) },
+            FieldEdit { key: "video.fps".into(), value: Some("60".into()) },
+        ],
+        metaedit_core::EditMode::Patch,
+    );
+
+    // duration + tkhd dims applied; fps honestly refuses (stts is timing, not a label)
+    let fps_out = report.outcomes.iter().find(|o| o.key == "video.fps").unwrap();
+    assert_eq!(fps_out.status, FieldStatus::Failed);
+    assert!(fps_out.message.as_deref().unwrap_or("").contains("stts"));
+    for o in &report.outcomes {
+        if o.key != "video.fps" {
+            assert_eq!(o.status, FieldStatus::Applied, "{:?}", o);
+        }
+    }
+
+    let insp = inspect(&file).unwrap();
+    assert_eq!(field(&insp, "video.duration_seconds"), Some("30"));
+    assert_eq!(field(&insp, "video.width"), Some("1280"));
+    assert_eq!(field(&insp, "video.height"), Some("720"));
+    // fps is *derived* (samples ÷ media duration): halving the declared
+    // duration doubles the reported fps — the fake propagates consistently.
+    assert_eq!(field(&insp, "video.fps"), Some("50.833"));
+
+    // mdat payload untouched, size identical
+    let new = std::fs::read(&file).unwrap();
+    assert_eq!(new.len(), orig.len());
+    let mdat_pos = orig.windows(4).position(|w| w == b"mdat").unwrap();
+    let diffs: Vec<usize> = (0..orig.len()).filter(|&i| orig[i] != new[i]).collect();
+    assert!(diffs.iter().all(|&i| i < mdat_pos));
+}

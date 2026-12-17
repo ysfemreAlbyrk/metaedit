@@ -387,3 +387,30 @@ fn structure_zip_odf_mimetype_first() {
     assert!(first.description.contains("store"));
     assert!(first.critical);
 }
+
+#[test]
+fn docx_stats_patch_mode() {
+    let dir = workdir("docx-patch");
+    let file = dir.join("stats.docx");
+    std::fs::write(&file, docx_bytes()).unwrap();
+
+    // app.xml stats are stored declarations — they apply identically in
+    // patch mode (there is no content to transform for a page count).
+    let report = apply_edits(
+        &file,
+        &[
+            FieldEdit { key: "office.page_count".into(), value: Some("42".into()) },
+            FieldEdit { key: "office.word_count".into(), value: Some("9001".into()) },
+        ],
+        &metaedit_core::EditOptions {
+            mode: metaedit_core::EditMode::Patch,
+            ..metaedit_core::EditOptions::default()
+        },
+    )
+    .unwrap();
+    assert!(report.ok(), "outcomes: {:?}", report.outcomes);
+
+    let insp = inspect(&file).unwrap();
+    assert_eq!(field(&insp, "office.page_count"), Some("42"));
+    assert_eq!(field(&insp, "office.word_count"), Some("9001"));
+}
