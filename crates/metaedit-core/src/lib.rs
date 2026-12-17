@@ -12,6 +12,13 @@ pub mod model;
 pub mod providers;
 pub mod schema;
 pub mod structure;
+mod struct_audio;
+mod struct_font;
+mod struct_pe;
+mod struct_rar7z;
+mod struct_svg;
+mod struct_video;
+mod struct_zip;
 
 pub use detect::{detect_kind, FileKind};
 pub use engine::{apply_edits, inspect, EditOptions};

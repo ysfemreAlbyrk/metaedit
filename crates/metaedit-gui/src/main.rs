@@ -11,8 +11,9 @@ use std::time::Instant;
 
 use eframe::egui;
 use egui::{
-    vec2, Align, Align2, Color32, CornerRadius, Frame, Layout, RichText, Sense, Shape,
-    Stroke, Vec2,
+    pos2, vec2, Align, Align2, Area, Color32, CornerRadius, CursorIcon, Frame, Layout,
+    Order, PointerButton, Rect, ResizeDirection, RichText, Sense, Shape, Stroke, Vec2,
+    ViewportCommand,
 };
 use egui_phosphor::regular as ic;
 use metaedit_core::{
@@ -55,6 +56,14 @@ mod theme {
             "xmp" => Color32::from_rgb(240, 160, 190),
             "image" => Color32::from_rgb(240, 160, 190),
             "file" => Color32::from_rgb(150, 175, 140),
+            "audio" => Color32::from_rgb(120, 200, 245),
+            "video" => Color32::from_rgb(235, 130, 160),
+            "office" => Color32::from_rgb(120, 160, 235),
+            "epub" => Color32::from_rgb(200, 160, 110),
+            "svg" => Color32::from_rgb(180, 210, 120),
+            "archive" => Color32::from_rgb(210, 170, 80),
+            "pe" => Color32::from_rgb(160, 160, 175),
+            "font" => Color32::from_rgb(150, 190, 200),
             "fs" => Color32::from_rgb(140, 170, 210),
             _ => TEXT_DIM,
         }
@@ -427,7 +436,15 @@ impl App {
 
     fn open_dialog(&mut self) {
         if let Some(path) = rfd::FileDialog::new()
-            .add_filter("All supported", &["jpg", "jpeg", "png", "webp", "tif", "tiff", "gif", "pdf"])
+            .add_filter(
+                "All supported",
+                &[
+                    "jpg", "jpeg", "png", "webp", "tif", "tiff", "gif", "pdf", "mp3", "flac",
+                    "ogg", "opus", "m4a", "wav", "mp4", "m4v", "mov", "mkv", "webm", "avi", "docx",
+                    "xlsx", "pptx", "odt", "ods", "odp", "epub", "zip", "rar", "7z", "exe", "dll",
+                    "ttf", "otf", "ttc", "svg",
+                ],
+            )
             .add_filter("All files", &["*"])
             .pick_file()
         {
@@ -605,52 +622,192 @@ impl App {
 // UI
 // ---------------------------------------------------------------------------
 
-fn top_bar(app: &mut App, ctx: &egui::Context) {
-    egui::TopBottomPanel::top("topbar")
-        .frame(Frame::new().fill(theme::BG_PANEL).inner_margin(egui::Margin::symmetric(18, 12)))
+/// The accent-diamond mark — drawn, not a glyph.
+fn paint_mark(painter: &egui::Painter, c: egui::Pos2, r: f32, core_r: f32, core_col: Color32) {
+    let diamond = |rr: f32, col: Color32| {
+        Shape::convex_polygon(
+            vec![
+                c + vec2(0.0, -rr),
+                c + vec2(rr, 0.0),
+                c + vec2(0.0, rr),
+                c + vec2(-rr, 0.0),
+            ],
+            col,
+            Stroke::NONE,
+        )
+    };
+    painter.add(diamond(r, theme::ACCENT));
+    painter.add(diamond(core_r, core_col));
+}
+
+// ---------------------------------------------------------------------------
+// custom title bar (decorations=false)
+// ---------------------------------------------------------------------------
+
+/// Custom-drawn window title bar: mark + wordmark, a drag zone, and
+/// minimize/maximize/close buttons — the window chrome is ours.
+fn title_bar(app: &App, ctx: &egui::Context) {
+    egui::TopBottomPanel::top("titlebar")
+        .exact_height(34.0)
+        .frame(
+            Frame::new()
+                .fill(theme::BG_DEEP)
+                .inner_margin(egui::Margin::symmetric(10, 0)),
+        )
         .show(ctx, |ui| {
+            // hairline separator under the bar
+            let sep = ui.max_rect();
+            ui.painter().hline(
+                sep.x_range(),
+                sep.max.y - 0.5,
+                Stroke::new(1.0, theme::EDGE),
+            );
             ui.horizontal(|ui| {
-                // logo mark: accent diamond with a dark core — drawn, not a glyph
-                let (rect, _) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::hover());
-                let c = rect.center();
-                let diamond = |r: f32| -> Shape {
-                    Shape::convex_polygon(
-                        vec![
-                            c + vec2(0.0, -r),
-                            c + vec2(r, 0.0),
-                            c + vec2(0.0, r),
-                            c + vec2(-r, 0.0),
-                        ],
-                        theme::ACCENT,
-                        Stroke::NONE,
-                    )
-                };
-                ui.painter().add(diamond(10.0));
-                let core = Shape::convex_polygon(
-                    vec![
-                        c + vec2(0.0, -4.5),
-                        c + vec2(4.5, 0.0),
-                        c + vec2(0.0, 4.5),
-                        c + vec2(-4.5, 0.0),
-                    ],
-                    theme::BG_PANEL,
-                    Stroke::NONE,
-                );
-                ui.painter().add(core);
+                let (mrect, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+                paint_mark(ui.painter(), mrect.center(), 7.0, 3.0, theme::BG_DEEP);
                 ui.label(
-                    RichText::new("meta")
-                        .size(22.0)
-                        .color(theme::TEXT)
-                        .strong(),
+                    RichText::new("meta").size(13.0).color(theme::TEXT).strong(),
                 );
-                ui.label(RichText::new("edit").size(22.0).color(theme::ACCENT).strong());
-                ui.add_space(8.0);
                 ui.label(
-                    RichText::new("file metadata editor")
-                        .size(12.0)
+                    RichText::new("edit").size(13.0).color(theme::ACCENT).strong(),
+                );
+                ui.label(
+                    RichText::new("— file metadata editor")
+                        .size(11.0)
                         .color(theme::TEXT_DIM),
                 );
-                ui.add_space(18.0);
+
+                // drag zone — everything between the label and the window
+                // buttons. Double-click toggles maximize.
+                const BTN_W: f32 = 40.0;
+                let drag_w = (ui.available_width() - BTN_W * 3.0).max(0.0);
+                let (drect, dresp) =
+                    ui.allocate_exact_size(vec2(drag_w, 34.0), Sense::click_and_drag());
+                let _ = drect;
+                if dresp.drag_started_by(PointerButton::Primary) {
+                    ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+                }
+                if dresp.double_clicked() {
+                    let max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+                    ctx.send_viewport_cmd(ViewportCommand::Maximized(!max));
+                }
+
+                let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+                if win_btn(ui, ic::MINUS, false, "Minimize") {
+                    ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
+                }
+                let max_icon = if maximized { ic::COPY } else { ic::SQUARE };
+                let max_tip = if maximized { "Restore" } else { "Maximize" };
+                if win_btn(ui, max_icon, false, max_tip) {
+                    ctx.send_viewport_cmd(ViewportCommand::Maximized(!maximized));
+                }
+                if win_btn(ui, ic::X, true, "Close") {
+                    ctx.send_viewport_cmd(ViewportCommand::Close);
+                }
+            });
+        });
+    let _ = app;
+}
+
+/// One title-bar window button — custom hover (close turns danger-red).
+fn win_btn(ui: &mut egui::Ui, icon: &str, danger: bool, tip: &str) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(vec2(40.0, 34.0), Sense::click());
+    if resp.hovered() {
+        ui.painter().rect_filled(
+            rect,
+            CornerRadius::ZERO,
+            if danger { theme::DANGER } else { theme::BG_HOVER },
+        );
+    }
+    ui.painter().text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        icon,
+        egui::FontId::proportional(12.0),
+        if resp.hovered() && danger {
+            Color32::WHITE
+        } else {
+            theme::TEXT_DIM
+        },
+    );
+    resp.on_hover_text(tip).clicked()
+}
+
+/// Invisible resize strips around the window edges — borderless windows
+/// need these since the OS no longer provides frame resizing.
+fn resize_zones(ctx: &egui::Context) {
+    if ctx.input(|i| i.viewport().maximized.unwrap_or(false)) {
+        return;
+    }
+    let s = ctx.viewport_rect();
+    let t = 5.0; // edge thickness
+    let c = 14.0; // corner size
+    use ResizeDirection as D;
+    let zones = [
+        (
+            Rect::from_min_max(s.min, pos2(s.max.x, s.min.y + t)),
+            D::North,
+            CursorIcon::ResizeVertical,
+        ),
+        (
+            Rect::from_min_max(pos2(s.min.x, s.max.y - t), s.max),
+            D::South,
+            CursorIcon::ResizeVertical,
+        ),
+        (
+            Rect::from_min_max(s.min, pos2(s.min.x + t, s.max.y)),
+            D::West,
+            CursorIcon::ResizeHorizontal,
+        ),
+        (
+            Rect::from_min_max(pos2(s.max.x - t, s.min.y), s.max),
+            D::East,
+            CursorIcon::ResizeHorizontal,
+        ),
+        (
+            Rect::from_min_max(s.min, pos2(s.min.x + c, s.min.y + c)),
+            D::NorthWest,
+            CursorIcon::ResizeNwSe,
+        ),
+        (
+            Rect::from_min_max(pos2(s.max.x - c, s.min.y), pos2(s.max.x, s.min.y + c)),
+            D::NorthEast,
+            CursorIcon::ResizeNeSw,
+        ),
+        (
+            Rect::from_min_max(pos2(s.min.x, s.max.y - c), pos2(s.min.x + c, s.max.y)),
+            D::SouthWest,
+            CursorIcon::ResizeNeSw,
+        ),
+        (
+            Rect::from_min_max(pos2(s.max.x - c, s.max.y - c), s.max),
+            D::SouthEast,
+            CursorIcon::ResizeNwSe,
+        ),
+    ];
+    for (rect, dir, cursor) in zones {
+        Area::new(egui::Id::new(("winresize", dir as u8)))
+            .order(Order::Foreground)
+            .interactable(true)
+            .fixed_pos(rect.min)
+            .show(ctx, |ui| {
+                let resp = ui.allocate_rect(rect, Sense::click_and_drag());
+                if resp.hovered() || resp.dragged() {
+                    ctx.set_cursor_icon(cursor);
+                }
+                if resp.drag_started_by(PointerButton::Primary) {
+                    ctx.send_viewport_cmd(ViewportCommand::BeginResize(dir));
+                }
+            });
+    }
+}
+
+fn top_bar(app: &mut App, ctx: &egui::Context) {
+    egui::TopBottomPanel::top("topbar")
+        .frame(Frame::new().fill(theme::BG_PANEL).inner_margin(egui::Margin::symmetric(18, 10)))
+        .show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.add_space(2.0);
                 for (label, m, tip) in [
                     ("Edit", Mode::Edit, "Inspect and edit one file"),
                     ("Compare", Mode::Compare, "Two files side by side — push values either way"),
@@ -1435,7 +1592,15 @@ fn compare_view(ui: &mut egui::Ui, app: &mut App) {
         match action {
             CmpAction::Open(left) => {
                 if let Some(path) = rfd::FileDialog::new()
-                    .add_filter("All supported", &["jpg", "jpeg", "png", "webp", "tif", "tiff", "gif", "pdf"])
+                    .add_filter(
+                "All supported",
+                &[
+                    "jpg", "jpeg", "png", "webp", "tif", "tiff", "gif", "pdf", "mp3", "flac",
+                    "ogg", "opus", "m4a", "wav", "mp4", "m4v", "mov", "mkv", "webm", "avi", "docx",
+                    "xlsx", "pptx", "odt", "ods", "odp", "epub", "zip", "rar", "7z", "exe", "dll",
+                    "ttf", "otf", "ttc", "svg",
+                ],
+            )
                     .add_filter("All files", &["*"])
                     .pick_file()
                 {
@@ -2123,6 +2288,7 @@ impl eframe::App for App {
             }
         }
 
+        title_bar(self, ctx);
         top_bar(self, ctx);
         status_bar(self, ctx);
         // Compare needs the full window width; Edit/Structure keep the sidebar.
@@ -2130,6 +2296,7 @@ impl eframe::App for App {
             left_panel(self, ctx);
         }
         center_panel(self, ctx);
+        resize_zones(ctx);
     }
 }
 
@@ -2174,6 +2341,7 @@ fn main() -> eframe::Result<()> {
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("metaedit")
+            .with_decorations(false)
             .with_inner_size([1240.0, 760.0])
             .with_min_inner_size([900.0, 560.0])
             .with_icon(app_icon()),

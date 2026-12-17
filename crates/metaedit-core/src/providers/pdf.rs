@@ -119,29 +119,25 @@ pub fn read(path: &Path) -> Result<Vec<MetaField>> {
     // -- XMP packet (read-only) ----------------------------------------------
     if let Ok(catalog) = doc.catalog() {
         if let Ok(meta_ref) = catalog.get(b"Metadata") {
-            if let Ok((_, obj)) = doc.dereference(meta_ref) {
-                if let Object::Stream(stream) = obj {
-                    let content = stream
-                        .decompressed_content()
-                        .unwrap_or_else(|_| stream.content.clone());
-                    {
-                        let xml = String::from_utf8_lossy(&content).to_string();
-                        fields.push(MetaField {
-                            key: "xmp.packet".into(),
-                            namespace: "xmp".into(),
-                            label: "XMP Packet".into(),
-                            value: Some(xml.clone()),
-                            raw: None,
-                            writable: false,
-                            value_kind: ValueKind::Raw,
-                            description: Some(
-                                "Raw XMP metadata stream (read-only for now).".into(),
-                            ),
-                            example: None,
-                            exif_ifd: None,
-                        });
-                    }
-                }
+            if let Ok((_, Object::Stream(stream))) = doc.dereference(meta_ref) {
+                let content = stream
+                    .decompressed_content()
+                    .unwrap_or_else(|_| stream.content.clone());
+                let xml = String::from_utf8_lossy(&content).to_string();
+                fields.push(MetaField {
+                    key: "xmp.packet".into(),
+                    namespace: "xmp".into(),
+                    label: "XMP Packet".into(),
+                    value: Some(xml.clone()),
+                    raw: None,
+                    writable: false,
+                    value_kind: ValueKind::Raw,
+                    description: Some(
+                        "Raw XMP metadata stream (read-only for now).".into(),
+                    ),
+                    example: None,
+                    exif_ifd: None,
+                });
             }
         }
     }

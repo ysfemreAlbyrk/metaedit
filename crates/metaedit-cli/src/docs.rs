@@ -22,6 +22,14 @@ const NS_COLORS: &[(&str, &str, &str)] = &[
     ("png", "#a994e6", "PNG textual chunks (tEXt/iTXt/zTXt) — free-form keyword text."),
     ("pdf", "#eeb363", "PDF document-information dictionary plus structural facts."),
     ("xmp", "#f0a0be", "Raw XMP packets — currently read-only."),
+    ("audio", "#78c8f5", "Audio tags via lofty — ID3v2, Vorbis comments, MP4 ilst, RIFF INFO."),
+    ("video", "#eb82a0", "Video container tags — MP4/M4A atoms, MKV/WebM EBML tags, AVI INFO."),
+    ("office", "#78a0eb", "Office document properties — OOXML core/app.xml and ODF meta.xml."),
+    ("epub", "#c8a06e", "EPUB package-document metadata (OPF dc:* elements)."),
+    ("archive", "#d2aa50", "Archive-level metadata — ZIP EOCD comments and container facts."),
+    ("pe", "#a0a0af", "PE/COFF executable headers and VERSIONINFO resources — read-only."),
+    ("font", "#96bec8", "sfnt name-table records — TTF/OTF/TTC font metadata."),
+    ("svg", "#b4d278", "SVG document metadata — title, desc and Dublin Core elements."),
     ("fs", "#8caad2", "Filesystem timestamps — writable for every file type."),
 ];
 
@@ -141,8 +149,8 @@ const COMMANDS: &[(&str, &str, &str, &str)] = &[
     (
         "metaedit schema [--kind K] [--writable]",
         "List every field key with its type, writability and examples.",
-        "--kind jpeg|png|webp|tiff|gif|pdf · --writable · --json",
-        "metaedit schema --kind jpeg --writable",
+        "--kind jpeg|png|webp|tiff|gif|pdf|mp3|flac|ogg|m4a|wav|mp4|mkv|avi|office|epub|zip|rar|7z|exe|font|svg · --writable · --json",
+        "metaedit schema --kind mp3 --writable",
     ),
     (
         "metaedit history FILE [--dir]",
@@ -170,7 +178,7 @@ const COMMANDS: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "metaedit structure FILE",
-        "Dump the raw container layout (PNG chunks, JPEG markers, RIFF chunks, GIF blocks, TIFF IFDs, PDF objects) plus anomalies: bad CRCs, unknown chunk types, bytes hidden after the logical end of the file.",
+        "Dump the raw container layout (PNG chunks, JPEG markers, RIFF chunks, GIF blocks, TIFF IFDs, PDF objects, MP3/FLAC/OGG frames, MP4 atoms, EBML elements, ZIP records, PE sections, sfnt tables, SVG nodes) plus anomalies: bad CRCs, unknown chunk types, bytes hidden after the logical end of the file.",
         "--json",
         "metaedit structure photo.png",
     ),
@@ -362,8 +370,14 @@ footer {{
 <div class="wrap">
 <header class="hero">
   <h1>meta<i>edit</i></h1>
-  <p>Read and write file metadata — EXIF, PNG text, PDF info, filesystem
-     timestamps — with a git-like undo history and an AI-friendly CLI.</p>
+  <p>Read and write file metadata — EXIF, PNG text, PDF info, audio &amp; video
+     tags, Office/EPUB properties, archive comments, PE &amp; font internals,
+     SVG and filesystem timestamps — with a git-like undo history and an
+     AI-friendly CLI.</p>
+  <p style="margin-top:10px;font-size:13.5px">Supported containers:
+     JPEG · PNG · WebP · TIFF · GIF · PDF · MP3 · FLAC · OGG/Opus · M4A · WAV ·
+     MP4 · MKV/WebM · AVI · DOCX/XLSX/PPTX · ODT/ODS/ODP · EPUB · ZIP · RAR · 7z ·
+     EXE/DLL · TTF/OTF/TTC · SVG</p>
   <div class="meta">
     <span class="pill">v{version}</span>
     <span class="pill">{field_count} registered fields</span>

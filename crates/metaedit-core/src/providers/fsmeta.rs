@@ -118,7 +118,7 @@ fn apply_one(path: &Path, edit: &FieldEdit) -> FieldOutcome {
                         NS_MODIFIED => (
                             md.as_ref()
                                 .ok()
-                                .map(|m| filetime::FileTime::from_last_access_time(m))
+                                .map(filetime::FileTime::from_last_access_time)
                                 .unwrap_or(ft),
                             ft,
                         ),

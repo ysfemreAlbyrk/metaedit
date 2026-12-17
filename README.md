@@ -3,8 +3,8 @@
 </p>
 
 <p align="center">
-  <strong>Read & edit the metadata of any file — EXIF, PNG chunks, PDF info, filesystem times —<br>
-  with a git-style history of every change.</strong>
+  <strong>Read & edit the metadata of almost any file — images, audio, video, Office,<br>
+  EPUB, archives, executables, fonts, SVG — with a git-style history of every change.</strong>
 </p>
 
 <p align="center">
@@ -83,33 +83,43 @@ and undoing is itself a recorded, undoable change.
 `metaedit-gui` — or drop a file onto the window. Three modes from the header:
 
 - **Edit** — tabbed multi-file editing. Fields grouped by namespace
-  (exif / png / pdf / xmp / file / fs / image), per-field copy & "now"
-  buttons, modified indicators, collapsible groups, filter, JSON
-  copy/export, image preview window, history sidebar with restore.
+  (exif / png / pdf / audio / video / office / epub / archive / pe / font /
+  svg / file / image / xmp / fs), per-field copy & "now" buttons, modified
+  indicators, collapsible groups, filter, JSON copy/export, image preview
+  window, history sidebar with restore.
 - **Compare** — load two files side by side. Unified aligned rows show the
   ordered union of both files' fields; `→`/`←` buttons push a value into the
   other side's pending edits when that field is writable there. `≠` marks
   differing values; `⇄` swaps sides.
 - **Structure** — the container's physical layout: PNG chunks with CRC
   validation and ancillary/private flags, JPEG markers with APPn/EXIF/XMP/ICC
-  previews, WebP RIFF, GIF blocks, TIFF IFDs, PDF objects — including
-  trailing bytes after the logical end (where hidden data lives).
+  previews, MP3/FLAC/OGG frames, MP4 atoms, EBML elements, ZIP records, PE
+  sections, sfnt tables, SVG nodes — including trailing bytes after the
+  logical end (where hidden data lives).
 
 Shortcuts: `Ctrl+O` open · `Ctrl+S` save · `Ctrl+Z` undo · `Ctrl+W` close tab ·
 `Ctrl(+Shift)+Tab` cycle tabs. Middle-click a tab to close it.
 
 ## Fields
 
-64 registered fields across 7 namespaces:
+~160 registered fields across 15 namespaces:
 
 | namespace | writable | examples |
 |---|---|---|
 | `exif.*` | ✅ | artist, copyright, datetime_original, make, model, gps_latitude… (JPEG, PNG eXIf, WebP, TIFF) |
 | `png.*` | ✅ | title, author, description, comment… (tEXt/iTXt chunks) |
 | `pdf.*` | ✅ | title, author, subject, keywords, creator, producer, dates |
+| `audio.*` | ✅ | title, artist, album, genre, track, bpm, lyrics… (MP3, FLAC, OGG/Opus, M4A, WAV via lofty) |
+| `video.*` | ✅ | title, artist, album, genre, description, encoder… (MP4/M4A atoms, AVI INFO; MKV/WebM read-only) |
+| `office.*` | ✅ | title, author, company, last_modified_by, revision… (DOCX/XLSX/PPTX, ODT/ODS/ODP) |
+| `epub.*` | ✅ | title, author, publisher, language, description, subject… (OPF dc:\*) |
+| `archive.*` | mixed | zip comment ✅; RAR/7z facts read-only (member counts, solid, encryption) |
+| `font.*` | ✅ | family, subfamily, copyright, designer, version… (TTF/OTF/TTC name table) |
+| `svg.*` | ✅ | title, description, dc:creator/publisher/date… |
 | `fs.*` | ✅ | modified, accessed, created (SetFileTime on Windows) |
 | `file.*` | read-only | name, size, mime_type, permissions, extension… |
 | `image.*` | read-only | width, height, bit_depth, color_type, interlace, compression |
+| `pe.*` | read-only | machine, subsystem, image_type, VERSIONINFO strings… (EXE/DLL) |
 | `xmp.*` | read-only | raw XMP packet |
 
 Read-only fields are computed from the file itself (headers, OS stat) —

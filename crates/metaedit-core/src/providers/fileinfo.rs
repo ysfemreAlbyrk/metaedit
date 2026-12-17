@@ -64,6 +64,22 @@ fn canonical_extension(kind: FileKind) -> &'static str {
         FileKind::Tiff => "tif",
         FileKind::Gif => "gif",
         FileKind::Pdf => "pdf",
+        FileKind::Mp3 => "mp3",
+        FileKind::Flac => "flac",
+        FileKind::Ogg => "ogg",
+        FileKind::M4a => "m4a",
+        FileKind::Wav => "wav",
+        FileKind::Mp4 => "mp4",
+        FileKind::Mkv => "mkv",
+        FileKind::Avi => "avi",
+        FileKind::Office => "docx",
+        FileKind::Epub => "epub",
+        FileKind::Zip => "zip",
+        FileKind::Rar => "rar",
+        FileKind::SevenZ => "7z",
+        FileKind::Exe => "exe",
+        FileKind::Font => "ttf",
+        FileKind::Svg => "svg",
         FileKind::Other | FileKind::Unknown => "bin",
     }
 }
@@ -76,12 +92,30 @@ fn type_name(kind: FileKind) -> &'static str {
         FileKind::Tiff => "TIFF",
         FileKind::Gif => "GIF",
         FileKind::Pdf => "PDF",
+        FileKind::Mp3 => "MP3 audio",
+        FileKind::Flac => "FLAC audio",
+        FileKind::Ogg => "OGG audio",
+        FileKind::M4a => "M4A audio",
+        FileKind::Wav => "WAV audio",
+        FileKind::Mp4 => "MP4 video",
+        FileKind::Mkv => "Matroska video",
+        FileKind::Avi => "AVI video",
+        FileKind::Office => "Office document",
+        FileKind::Epub => "EPUB ebook",
+        FileKind::Zip => "ZIP archive",
+        FileKind::Rar => "RAR archive",
+        FileKind::SevenZ => "7z archive",
+        FileKind::Exe => "PE executable",
+        FileKind::Font => "Font",
+        FileKind::Svg => "SVG image",
         FileKind::Other => "other",
         FileKind::Unknown => "unknown",
     }
 }
 
-fn mime_type(kind: FileKind) -> &'static str {
+/// Kind-level MIME; the office/zip family is refined per-extension by
+/// `mime_for_zip_kind` since one FileKind covers several real MIME types.
+fn mime_type(kind: FileKind, ext: &str) -> &'static str {
     match kind {
         FileKind::Jpeg => "image/jpeg",
         FileKind::Png => "image/png",
@@ -89,7 +123,36 @@ fn mime_type(kind: FileKind) -> &'static str {
         FileKind::Tiff => "image/tiff",
         FileKind::Gif => "image/gif",
         FileKind::Pdf => "application/pdf",
+        FileKind::Mp3 => "audio/mpeg",
+        FileKind::Flac => "audio/flac",
+        FileKind::Ogg => "audio/ogg",
+        FileKind::M4a => "audio/mp4",
+        FileKind::Wav => "audio/wav",
+        FileKind::Mp4 => "video/mp4",
+        FileKind::Mkv => "video/x-matroska",
+        FileKind::Avi => "video/x-msvideo",
+        FileKind::Office | FileKind::Zip | FileKind::Epub => mime_for_zip_kind(ext),
+        FileKind::Rar => "application/vnd.rar",
+        FileKind::SevenZ => "application/x-7z-compressed",
+        FileKind::Exe => "application/vnd.microsoft.portable-executable",
+        FileKind::Font => "font/ttf",
+        FileKind::Svg => "image/svg+xml",
         FileKind::Other | FileKind::Unknown => "application/octet-stream",
+    }
+}
+
+fn mime_for_zip_kind(ext: &str) -> &'static str {
+    match ext {
+        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "odt" => "application/vnd.oasis.opendocument.text",
+        "ods" => "application/vnd.oasis.opendocument.spreadsheet",
+        "odp" => "application/vnd.oasis.opendocument.presentation",
+        "epub" => "application/epub+zip",
+        "jar" => "application/java-archive",
+        "apk" => "application/vnd.android.package-archive",
+        _ => "application/zip",
     }
 }
 
@@ -299,16 +362,15 @@ fn webp_facts(bytes: &[u8]) -> Option<ImageFacts> {
                 facts.color_type = Some("RGBA".into());
                 facts.bit_depth = Some("8".into());
             }
-            b"VP8X" => {
+            b"VP8X"
                 // flags(1) reserved(3) w-1(3) h-1(3)
-                if payload.len() >= 10 {
+                if payload.len() >= 10 => {
                     let w = (payload[4] as u32) | ((payload[5] as u32) << 8) | ((payload[6] as u32) << 16);
                     let h = (payload[7] as u32) | ((payload[8] as u32) << 8) | ((payload[9] as u32) << 16);
                     facts.width = Some((w + 1) as u64);
                     facts.height = Some((h + 1) as u64);
                     alpha = payload[0] & 0x10 != 0;
                 }
-            }
             _ => {}
         }
         o += 8 + size + (size & 1); // chunks are 2-byte aligned
@@ -326,9 +388,7 @@ fn webp_facts(bytes: &[u8]) -> Option<ImageFacts> {
         facts.color_type = Some(if alpha { "RGBA" } else { "RGB" }.into());
     }
     facts.interlace = Some("None".into());
-    if facts.width.is_none() {
-        return None;
-    }
+    facts.width?;
     Some(facts)
 }
 
@@ -440,9 +500,7 @@ fn tiff_facts(bytes: &[u8]) -> Option<ImageFacts> {
     if let Some(p) = get_uint(Tag::PlanarConfiguration) {
         facts.interlace = Some(if p == 2 { "Planar" } else { "Chunky" }.into());
     }
-    if facts.width.is_none() {
-        return None;
-    }
+    facts.width?;
     Some(facts)
 }
 
@@ -495,7 +553,12 @@ pub fn read(path: &Path, kind: FileKind) -> Vec<MetaField> {
                 .unwrap_or_else(|| canonical_extension(kind).to_string()),
         ),
     ));
-    out.push(fact("file.mime_type", Some(mime_type(kind).into())));
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .unwrap_or_else(|| canonical_extension(kind).to_string());
+    out.push(fact("file.mime_type", Some(mime_type(kind, &ext).into())));
 
     if matches!(
         kind,

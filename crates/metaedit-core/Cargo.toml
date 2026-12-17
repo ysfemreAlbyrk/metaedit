@@ -21,6 +21,11 @@ walkdir.workspace = true
 tracing.workspace = true
 miniz_oxide = "0.8"
 crc32fast = "1"
+lofty = "0.26.0"
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2"] }
+mp4ameta = "0.13.0"
+pelite = "0.10.0"
+quick-xml = "0.42.0"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.60", features = [

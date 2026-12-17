@@ -104,9 +104,9 @@ fn ifd_label(ifd: In) -> &'static str {
 fn exif_bytes(kind: FileKind, bytes: &[u8]) -> Result<Option<Vec<u8>>> {
     let b = Bytes::from(bytes.to_vec());
     let exif = match kind {
-        FileKind::Jpeg => Jpeg::from_bytes(b).map_err(|e| corrupt(e))?.exif(),
-        FileKind::Png => Png::from_bytes(b).map_err(|e| corrupt(e))?.exif(),
-        FileKind::WebP => WebP::from_bytes(b).map_err(|e| corrupt(e))?.exif(),
+        FileKind::Jpeg => Jpeg::from_bytes(b).map_err(corrupt)?.exif(),
+        FileKind::Png => Png::from_bytes(b).map_err(corrupt)?.exif(),
+        FileKind::WebP => WebP::from_bytes(b).map_err(corrupt)?.exif(),
         FileKind::Tiff => Some(b),
         _ => None,
     };
@@ -440,7 +440,7 @@ fn build_new_fields(edit: &FieldEdit, spec: &FieldSpec) -> Result<Vec<Field>> {
 
 fn detect_endianness(raw: &[u8]) -> bool {
     // returns little_endian flag; default little
-    raw.starts_with(b"MM") == false
+    !raw.starts_with(b"MM")
 }
 
 fn apply_exif_to_bytes(

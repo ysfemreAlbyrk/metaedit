@@ -91,6 +91,8 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
             "xmp" => 3,
             "image" => 4,
             "file" => 5,
+            "audio" | "video" | "office" | "epub" | "svg" => 6,
+            "archive" | "pe" | "font" => 7,
             "fs" => 8,
             _ => 9,
         };

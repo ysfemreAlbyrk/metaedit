@@ -426,7 +426,7 @@ fn cmd_history(file: PathBuf, dir: bool, json: bool) -> Result<(), MetaError> {
         println!("no history for {}", file.display());
         return Ok(());
     }
-    println!("{:<4} {:<20} {:<8} {}", "ID", "TIME (UTC)", "ACTION", "NOTE");
+    println!("{:<4} {:<20} {:<8} NOTE", "ID", "TIME (UTC)", "ACTION");
     for e in &entries {
         println!(
             "{:<4} {:<20} {:<8} {}",
@@ -451,7 +451,7 @@ fn cmd_structure(file: PathBuf, json: bool) -> Result<(), MetaError> {
         rep.kind.as_str(),
         rep.size_bytes
     );
-    println!("{:<10} {:<8} {:<12} {:<6} {}", "OFFSET", "LENGTH", "TYPE", "CRC", "DESCRIPTION");
+    println!("{:<10} {:<8} {:<12} {:<6} DESCRIPTION", "OFFSET", "LENGTH", "TYPE", "CRC");
     for s in &rep.segments {
         let crc = s
             .crc_ok

@@ -1,8 +1,10 @@
 # metaedit
 
-Metadata editor for files: EXIF (JPEG/PNG/WebP/TIFF), PNG text chunks,
-PDF info dictionary, filesystem timestamps, plus computed file/image
-facts. Two frontends share `metaedit-core`.
+Universal metadata editor: EXIF (JPEG/PNG/WebP/TIFF), PNG text chunks, PDF
+info, audio tags (MP3/FLAC/OGG/M4A/WAV via lofty), video (MP4/MKV/AVI),
+Office (OOXML + ODF), EPUB, archives (ZIP/RAR/7z), PE executables, fonts
+(TTF/OTF/TTC), SVG, filesystem timestamps, plus computed file/image facts.
+Two frontends share `metaedit-core`.
 
 ## Layout
 - `crates/metaedit-core` — engine: detection, schema registry, providers, history
@@ -18,10 +20,11 @@ facts. Two frontends share `metaedit-core`.
   (self-contained, regenerated from the live schema; the registry is also
   embedded as a `<script type="application/json">` block for tooling).
   New CLI commands must also be added to `docs.rs::COMMANDS`.
-- Raw layout: `metaedit structure FILE` → `structure::analyze()` walks PNG
-  chunks (CRC check, ancillary/private/safe-to-copy flags), JPEG markers,
-  RIFF/GIF/TIFF/PDF blocks; reports `trailing_bytes` after the logical end
-  and anomalies in `warnings`.
+- Raw layout: `metaedit structure FILE` → `structure::analyze()` dispatches
+  to `struct_*.rs` walkers: PNG chunks (CRC check, ancillary/private/
+  safe-to-copy flags), JPEG markers, RIFF/GIF/TIFF/PDF blocks, MP3/FLAC/OGG
+  frames, MP4 atoms, EBML elements, ZIP records, PE sections, sfnt tables,
+  SVG nodes; reports `trailing_bytes` and anomalies in `warnings`.
 
 ## GUI modes & tabs
 - Per-file state lives in `Document` (path/insp/edits/removed/original/
@@ -54,10 +57,15 @@ facts. Two frontends share `metaedit-core`.
   (the entry-inserting TextEdit writes "" for absent values).
 
 ## Conventions
-- Field keys are namespaced: `exif.*`, `png.*`, `pdf.*`, `xmp.*`, `fs.*`
-  (writable), `file.*`, `image.*` (computed, read-only).
-  The canonical list lives in `metaedit-core/src/schema.rs::FIELDS` —
-  extend it there, then wire providers.
+- Field keys are namespaced: `exif.*`, `png.*`, `pdf.*`, `audio.*`,
+  `video.*`, `office.*`, `epub.*`, `font.*`, `svg.*`, `fs.*` (writable);
+  `file.*`, `image.*`, `archive.*` (except zip comment), `pe.*`, `xmp.*`
+  (computed, read-only). The canonical list lives in
+  `metaedit-core/src/schema.rs::FIELDS` — extend it there, then wire
+  providers in `providers/mod.rs` + `struct_*.rs` in `structure.rs`.
+- Detection is magic-first: `detect.rs` sniffs ZIP members (mimetype→epub/
+  odf, docProps→office), ISOBMFF brands, EBML DocType, RIFF forms, PE
+  headers, sfnt versions; `is_zip_based()` groups Office/EPUB/ZIP.
 - `file.*` = name/dir/size/type/extension/mime/permissions/readonly for
   every file; `image.*` = width/height/megapixels/bit_depth/color_type/
   interlace/compression for JPEG/PNG/WebP/TIFF/GIF — parsed from raw
@@ -73,3 +81,15 @@ facts. Two frontends share `metaedit-core`.
 - Error codes are stable API (ErrorCode enum) — add, never rename.
 - GUI release builds use `windows_subsystem = "windows"` (no console);
   debug keeps the console for logs.
+- GUI is borderless (`with_decorations(false)`): `title_bar()` draws the
+  34px chrome (mark, drag zone via `ViewportCommand::StartDrag`,
+  double-click maximize, min/max/close), `resize_zones()` adds 8 edge
+  `Area`s with `ViewportCommand::BeginResize` — both skipped when
+  maximized. Window icon/VERSIONINFO come from `metaedit-gui/build.rs`
+  (windres → `assets/icon.ico`).
+- New deps for extended formats: `lofty` (audio, Probe guesses by
+  content), `mp4ameta` (MP4 ilst, needs mdat atom), `pelite` (PE
+  VERSIONINFO, read-only by design), `zip` (deflate only), `quick-xml`.
+  Provider quirks: `ItemKey::UnsyncLyrics` for ID3v2 lyrics; `TagType`/
+  `FileType`/`ItemKey` are `#[non_exhaustive]`; `pelite` VersionInfo needs
+  a `Vec<u64>`-aligned buffer; OOXML keeps `mimetype` stored-uncompressed.

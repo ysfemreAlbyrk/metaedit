@@ -60,6 +60,19 @@ pub fn analyze(path: &Path) -> Result<StructureReport> {
         FileKind::Gif => gif_segments(&bytes, &mut report),
         FileKind::Tiff => tiff_segments(&bytes, &mut report),
         FileKind::Pdf => pdf_segments(&bytes, &mut report),
+        FileKind::Mp3 | FileKind::Flac | FileKind::Ogg | FileKind::Wav => {
+            crate::struct_audio::segments(&bytes, &mut report)
+        }
+        FileKind::M4a | FileKind::Mp4 | FileKind::Mkv | FileKind::Avi => {
+            crate::struct_video::segments(&bytes, &mut report)
+        }
+        FileKind::Zip | FileKind::Office | FileKind::Epub => {
+            crate::struct_zip::segments(&bytes, &mut report)
+        }
+        FileKind::Rar | FileKind::SevenZ => crate::struct_rar7z::segments(&bytes, &mut report),
+        FileKind::Exe => crate::struct_pe::segments(&bytes, &mut report),
+        FileKind::Font => crate::struct_font::segments(&bytes, &mut report),
+        FileKind::Svg => crate::struct_svg::segments(&bytes, &mut report),
         other => {
             return Err(MetaError::new(
                 ErrorCode::UnsupportedFileType,
