@@ -8,12 +8,17 @@ public class WinCap {
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+    [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
     public struct RECT { public int Left, Top, Right, Bottom; }
 }
 "@
 $proc = Get-Process metaedit-gui -ErrorAction SilentlyContinue | Select-Object -First 1
 if (-not $proc) { Write-Error "metaedit-gui not running"; exit 1 }
 $h = $proc.MainWindowHandle
+# GetWindowRect in a DPI-unaware process returns virtualized (DIP) sizes;
+# switch to DPI-aware first so the bitmap matches real physical pixels —
+# otherwise a 150%-scale window gets only its left/top slice captured.
+[WinCap]::SetProcessDPIAware() | Out-Null
 [WinCap]::ShowWindow($h, 9) | Out-Null   # SW_RESTORE
 [WinCap]::SetForegroundWindow($h) | Out-Null
 Start-Sleep -Milliseconds 300
