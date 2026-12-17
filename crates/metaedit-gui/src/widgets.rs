@@ -34,18 +34,28 @@ fn segmented<T: Copy + PartialEq>(
     ui: &mut egui::Ui,
     id_salt: &str,
     value: &mut T,
-    segs: &[(T, &str, &str)],
+    segs: &[(T, Option<&str>, &str, &str)],
     font_size: f32,
     pad_x: f32,
 ) -> egui::Response {
     const INSET: f32 = 3.0;
+    const ICON_GAP: f32 = 5.0;
     let font = egui::FontId::proportional(font_size);
     let galley_sizes: Vec<Vec2> = segs
         .iter()
-        .map(|(_, label, _)| {
-            ui.painter()
+        .map(|(_, icon, label, _)| {
+            let text_w = ui
+                .painter()
                 .layout_no_wrap(label.to_string(), font.clone(), theme::TEXT)
-                .size()
+                .size();
+            let icon_w = icon.map_or(0.0, |ic| {
+                ui.painter()
+                    .layout_no_wrap(ic.to_string(), font.clone(), theme::TEXT)
+                    .size()
+                    .x
+                    + ICON_GAP
+            });
+            Vec2::new(text_w.x + icon_w, text_w.y.max(13.0))
         })
         .collect();
     let seg_h = galley_sizes.iter().map(|s| s.y).fold(0.0, f32::max) + 8.0;
@@ -65,7 +75,7 @@ fn segmented<T: Copy + PartialEq>(
     );
 
     let mut x = rect.min.x + INSET;
-    for ((m, label, tip), gs) in segs.iter().zip(galley_sizes.iter()) {
+    for ((m, icon, label, tip), gs) in segs.iter().zip(galley_sizes.iter()) {
         let seg_w = gs.x + pad_x * 2.0;
         let seg = Rect::from_min_size(
             Pos2::new(x, rect.min.y + INSET),
@@ -83,12 +93,30 @@ fn segmented<T: Copy + PartialEq>(
         if resp.clicked() {
             *value = *m;
         }
+        let col = if active { theme::BG_DEEP } else { theme::TEXT_DIM };
+        let content_w = gs.x;
+        let mut tx = seg.center().x - content_w * 0.5;
+        if let Some(ic) = icon {
+            let iw = ui
+                .painter()
+                .layout_no_wrap(ic.to_string(), font.clone(), theme::TEXT)
+                .size()
+                .x;
+            p.text(
+                Pos2::new(tx, seg.center().y),
+                egui::Align2::LEFT_CENTER,
+                *ic,
+                font.clone(),
+                col,
+            );
+            tx += iw + ICON_GAP;
+        }
         p.text(
-            seg.center(),
-            egui::Align2::CENTER_CENTER,
+            Pos2::new(tx, seg.center().y),
+            egui::Align2::LEFT_CENTER,
             *label,
             font.clone(),
-            if active { theme::BG_DEEP } else { theme::TEXT_DIM },
+            col,
         );
         x += seg_w + 1.0;
         // hairline separator between segments
@@ -108,21 +136,24 @@ fn segmented<T: Copy + PartialEq>(
 /// `patch` rewrites only the stored declaration.
 pub(crate) fn mode_picker(ui: &mut egui::Ui, mode: &mut metaedit_core::EditMode) {
     use metaedit_core::EditMode;
-    const SEGS: &[(EditMode, &str, &str)] = &[
+    const SEGS: &[(EditMode, Option<&str>, &str, &str)] = &[
         (
             EditMode::Auto,
+            None,
             "auto",
             "Per-field default — transform the content where a transform exists, \
              patch stored declarations otherwise",
         ),
         (
             EditMode::Content,
+            None,
             "content",
             "Make the file really become the value — resize / re-encode / transcode \
              the actual bytes",
         ),
         (
             EditMode::Patch,
+            None,
             "patch only",
             "Rewrite the stored declaration and leave content untouched — the file \
              reports a value it may not physically hold (dims, durations, stats)",
@@ -135,15 +166,18 @@ pub(crate) fn mode_picker(ui: &mut egui::Ui, mode: &mut metaedit_core::EditMode)
 /// segmented switcher living in the title bar.
 pub(crate) fn nav_switch(ui: &mut egui::Ui, mode: &mut crate::state::Mode) -> egui::Response {
     use crate::state::Mode;
-    const SEGS: &[(Mode, &str, &str)] = &[
-        (Mode::Edit, "Edit", "Inspect and edit one file"),
+    use egui_phosphor::regular as ic;
+    const SEGS: &[(Mode, Option<&str>, &str, &str)] = &[
+        (Mode::Edit, Some(ic::NOTE_PENCIL), "Edit", "Inspect and edit one file"),
         (
             Mode::Compare,
+            Some(ic::ARROWS_LEFT_RIGHT),
             "Compare",
             "Two files side by side — push values either way",
         ),
         (
             Mode::Structure,
+            Some(ic::TREE_STRUCTURE),
             "Structure",
             "Raw container layout: chunks, markers, hidden data",
         ),

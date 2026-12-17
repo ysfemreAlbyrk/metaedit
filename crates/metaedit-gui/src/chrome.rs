@@ -84,6 +84,20 @@ pub(crate) fn title_bar(app: &mut App, ctx: &egui::Context) {
                 ui.label(
                     RichText::new("edit").size(14.0).color(theme::ACCENT).strong(),
                 );
+                // version capsule
+                Frame::new()
+                    .fill(theme::BG_PANEL)
+                    .stroke(Stroke::new(1.0, theme::EDGE))
+                    .corner_radius(CornerRadius::same(7))
+                    .inner_margin(egui::Margin::symmetric(6, 1))
+                    .show(ui, |ui| {
+                        ui.label(
+                            RichText::new(concat!("v", env!("CARGO_PKG_VERSION")))
+                                .size(9.5)
+                                .color(theme::TEXT_DIM)
+                                .monospace(),
+                        );
+                    });
 
                 // centered mode switcher — the measured width is persisted so
                 // the pill is exactly centered (one-frame convergence)

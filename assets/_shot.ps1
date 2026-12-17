@@ -1,3 +1,4 @@
+param([string]$Out = "screenshot.png")
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @"
 using System;
@@ -30,7 +31,7 @@ $g = [System.Drawing.Graphics]::FromImage($bmp)
 $dc = $g.GetHdc()
 [WinCap]::PrintWindow($h, $dc, 2) | Out-Null   # PW_RENDERFULLCONTENT
 $g.ReleaseHdc($dc); $g.Dispose()
-$out = Join-Path $PSScriptRoot "screenshot.png"
+$out = Join-Path $PSScriptRoot $Out
 $bmp.Save($out)
 $bmp.Dispose()
 Write-Output "saved $out ($w x $hh)"

@@ -1,7 +1,6 @@
 //! Left panel — file card, recent files, undo history.
 
 use eframe::egui;
-use std::path::PathBuf;
 use egui::{Align, CornerRadius, Frame, Layout, RichText, Sense, Vec2};
 use egui_phosphor::regular as ic;
 use metaedit_core::HistoryEntry;
@@ -133,39 +132,6 @@ pub(crate) fn left_panel(app: &mut App, ctx: &egui::Context) {
                             );
                         });
                     });
-            }
-
-            if !app.recent.is_empty() {
-                ui.add_space(14.0);
-                ui.label(RichText::new("RECENT").size(11.0).color(theme::TEXT_DIM).strong());
-                ui.add_space(4.0);
-                let open_paths: Vec<PathBuf> =
-                    app.docs.iter().map(|d| d.path.clone()).collect();
-                let mut clicked: Option<PathBuf> = None;
-                for p in &app.recent {
-                    if open_paths.contains(p) {
-                        continue;
-                    }
-                    let name = p
-                        .file_name()
-                        .map(|n| n.to_string_lossy().to_string())
-                        .unwrap_or_else(|| p.display().to_string());
-                    if ui
-                        .add(
-                            egui::Button::new(
-                                RichText::new(name).size(12.0).color(theme::TEXT),
-                            )
-                            .frame(false),
-                        )
-                        .on_hover_text(p.display().to_string())
-                        .clicked()
-                    {
-                        clicked = Some(p.clone());
-                    }
-                }
-                if let Some(p) = clicked {
-                    app.open_doc(p);
-                }
             }
 
             ui.add_space(20.0);

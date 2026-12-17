@@ -13,8 +13,9 @@ pub(crate) fn shell(app: &mut App, ctx: &egui::Context) {
     title_bar(app, ctx);
     top_bar(app, ctx);
     status_bar(app, ctx);
-    // Compare needs the full window width; Edit/Structure keep the sidebar.
-    if app.mode != Mode::Compare {
+    // Compare needs the full window width; Edit/Structure keep the sidebar
+    // while a document is actually open (blank tabs get a clean canvas).
+    if app.mode != Mode::Compare && app.active_doc().is_some() {
         left_panel(app, ctx);
     }
     center_panel(app, ctx);

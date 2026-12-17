@@ -1,7 +1,7 @@
 //! Edit view — field rows and the pending-edit workflow.
 
 use eframe::egui;
-use egui::{Align, CornerRadius, Frame, Layout, RichText, Stroke, Vec2};
+use egui::{Align, CornerRadius, Frame, Layout, Pos2, RichText, Stroke, Vec2};
 use egui_phosphor::regular as ic;
 use metaedit_core::MetaField;
 
@@ -243,27 +243,181 @@ pub(crate) fn edit_controls(ui: &mut egui::Ui, app: &mut App, filter_w: f32) {
     mode_picker(ui, &mut app.edit_mode);
 }
 
-pub(crate) fn edit_view(ui: &mut egui::Ui, app: &mut App) {
+/// File-type glyph for a recent path — extension-sniffed, cheap.
+fn recent_icon(path: &std::path::Path) -> &'static str {
+    match path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "jpg" | "jpeg" | "png" | "webp" | "tif" | "tiff" | "gif" => ic::IMAGE,
+        "pdf" => ic::FILE_PDF,
+        "mp3" | "flac" | "ogg" | "opus" | "m4a" | "wav" => ic::MUSIC_NOTE,
+        "mp4" | "m4v" | "mov" | "mkv" | "webm" | "avi" => ic::FILM_STRIP,
+        "docx" | "xlsx" | "pptx" | "odt" | "ods" | "odp" | "epub" => ic::FILE_DOC,
+        "zip" | "rar" | "7z" => ic::ARCHIVE,
+        "ttf" | "otf" | "ttc" => ic::TEXT_T,
+        "svg" => ic::VECTOR_TWO,
+        "exe" | "dll" => ic::BINARY,
+        _ => ic::FILE,
+    }
+}
 
+fn truncate(s: &str, n: usize) -> String {
+    if s.chars().count() > n {
+        format!("{}…", s.chars().take(n - 1).collect::<String>())
+    } else {
+        s.to_string()
+    }
+}
+
+/// Blank-page / no-file view — a quiet hero block, an explicit open
+/// button, and recent files as clickable cards.
+fn empty_state(ui: &mut egui::Ui, app: &mut App) {
+    ui.add_space(64.0);
+    ui.vertical_centered(|ui| {
+        // fixed-rect badge — Frame::show would stretch to the row's full width
+        let (badge, _) =
+            ui.allocate_exact_size(Vec2::new(62.0, 62.0), egui::Sense::hover());
+        ui.painter().rect_filled(badge, CornerRadius::same(14), theme::BG_RAISED);
+        ui.painter().rect_stroke(
+            badge,
+            CornerRadius::same(14),
+            Stroke::new(1.0, theme::EDGE),
+            egui::StrokeKind::Inside,
+        );
+        ui.painter().text(
+            badge.center(),
+            egui::Align2::CENTER_CENTER,
+            ic::DIAMONDS_FOUR,
+            egui::FontId::proportional(30.0),
+            theme::ACCENT,
+        );
+        ui.add_space(14.0);
+        ui.label(RichText::new("No file open").size(18.0).color(theme::TEXT).strong());
+        ui.add_space(2.0);
+        ui.label(
+            RichText::new("Drop a file anywhere, or")
+                .size(12.5)
+                .color(theme::TEXT_DIM),
+        );
+        ui.add_space(12.0);
+        if ui
+            .add(
+                egui::Button::new(
+                    RichText::new(format!("{}  Open file…", ic::FOLDER_OPEN))
+                        .size(13.0)
+                        .color(theme::BG_DEEP)
+                        .strong(),
+                )
+                .fill(theme::ACCENT)
+                .min_size(Vec2::new(140.0, 32.0)),
+            )
+            .clicked()
+        {
+            app.open_dialog();
+        }
+        ui.add_space(10.0);
+        ui.label(
+            RichText::new("JPEG · PNG · WebP · TIFF · GIF · PDF · audio · video · office · archives · fonts")
+                .size(11.0)
+                .color(theme::EDGE),
+        );
+    });
+
+    if app.recent.is_empty() {
+        return;
+    }
+    ui.add_space(36.0);
+    ui.vertical_centered(|ui| {
+        ui.label(
+            RichText::new("RECENT")
+                .size(11.0)
+                .color(theme::TEXT_DIM)
+                .strong(),
+        );
+        ui.add_space(10.0);
+        const CARD_W: f32 = 196.0;
+        const CARD_H: f32 = 50.0;
+        let mut open: Option<std::path::PathBuf> = None;
+        for row in app.recent.iter().take(6).collect::<Vec<_>>().chunks(3) {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
+                for p in row {
+                    let (rect, _) =
+                        ui.allocate_exact_size(Vec2::new(CARD_W, CARD_H), egui::Sense::hover());
+                    let resp = ui.interact(rect, ui.id().with(*p), egui::Sense::click());
+                    let fill = if resp.hovered() { theme::BG_HOVER } else { theme::BG_RAISED };
+                    ui.painter().rect_filled(rect, CornerRadius::same(8), fill);
+                    ui.painter().rect_stroke(
+                        rect,
+                        CornerRadius::same(8),
+                        Stroke::new(1.0, theme::EDGE),
+                        egui::StrokeKind::Inside,
+                    );
+                    let inner = rect.shrink2(Vec2::new(11.0, 0.0));
+                    let mut cur = inner.min.x;
+                    let icon_g = ui.painter().layout_no_wrap(
+                        recent_icon(p).to_string(),
+                        egui::FontId::proportional(15.0),
+                        theme::TEXT_DIM,
+                    );
+                    let icon_w = icon_g.size().x;
+                    ui.painter().galley(
+                        Pos2::new(cur, rect.center().y - icon_g.size().y * 0.5),
+                        icon_g,
+                        theme::TEXT_DIM,
+                    );
+                    cur += icon_w + 9.0;
+                    let name = truncate(
+                        &p.file_name()
+                            .map(|n| n.to_string_lossy().to_string())
+                            .unwrap_or_else(|| p.display().to_string()),
+                        20,
+                    );
+                    ui.painter().text(
+                        Pos2::new(cur, rect.center().y - 7.0),
+                        egui::Align2::LEFT_CENTER,
+                        name,
+                        egui::FontId::proportional(11.5),
+                        theme::TEXT,
+                    );
+                    let dir = truncate(
+                        &p.parent()
+                            .map(|d| d.display().to_string())
+                            .unwrap_or_default(),
+                        26,
+                    );
+                    ui.painter().text(
+                        Pos2::new(cur, rect.center().y + 8.0),
+                        egui::Align2::LEFT_CENTER,
+                        dir,
+                        egui::FontId::proportional(9.5),
+                        theme::TEXT_DIM,
+                    );
+                    resp.clone()
+                        .on_hover_text(p.display().to_string())
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if resp.clicked() {
+                        open = Some((*p).clone());
+                    }
+                }
+            });
+            ui.add_space(10.0);
+        }
+        if let Some(p) = open {
+            app.open_doc(p);
+        }
+    });
+}
+
+pub(crate) fn edit_view(ui: &mut egui::Ui, app: &mut App) {
             let filter = app.filter.clone();
             let show_readonly = app.show_readonly;
             let Some(doc) = app.active_doc_mut() else {
-                // empty state
-                ui.add_space(60.0);
-                ui.vertical_centered(|ui| {
-                    ui.label(RichText::new(ic::DIAMONDS_FOUR).size(42.0).color(theme::EDGE));
-                    ui.add_space(8.0);
-                    ui.label(
-                        RichText::new("No file open")
-                            .size(18.0)
-                            .color(theme::TEXT_DIM),
-                    );
-                    ui.label(
-                        RichText::new("JPEG · PNG · WebP · TIFF · GIF · PDF")
-                            .size(12.0)
-                            .color(theme::EDGE),
-                    );
-                });
+                empty_state(ui, app);
                 return;
             };
 

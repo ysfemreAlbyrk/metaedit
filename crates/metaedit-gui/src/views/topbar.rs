@@ -46,7 +46,8 @@ pub(crate) fn top_bar(app: &mut App, ctx: &egui::Context) {
                 };
                 let controls_w = ui
                     .with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if app.mode == Mode::Edit {
+                        // nothing to control on a blank page
+                        if app.mode == Mode::Edit && app.active_doc().is_some() {
                             edit_controls(ui, app, filter_w);
                         }
                     })
@@ -59,7 +60,9 @@ pub(crate) fn top_bar(app: &mut App, ctx: &egui::Context) {
                         (row.max.x - controls_w - 10.0).max(row.min.x + 80.0),
                         row.max.y,
                     ),
-                );
+                )
+                // keep chips off the bar's top/bottom edges
+                .shrink2(egui::Vec2::new(0.0, 6.0));
                 let mut strip = ui.new_child(
                     UiBuilder::new()
                         .id_salt("doc_tabs")
@@ -92,8 +95,8 @@ pub(crate) fn top_bar(app: &mut App, ctx: &egui::Context) {
         });
 }
 
-/// One chip per open document — name, dirty dot, two-click close —
-/// plus a "+" chip that opens the file dialog.
+/// One chip per open tab — name (or "untitled" for blank tabs), dirty
+/// dot, two-click close — plus a framed "+" chip that opens a blank page.
 fn tab_strip(ui: &mut egui::Ui, app: &mut App) {
     let mut focus: Option<usize> = None;
     let mut close: Option<usize> = None;
@@ -101,14 +104,18 @@ fn tab_strip(ui: &mut egui::Ui, app: &mut App) {
     for (i, d) in app.docs.iter().enumerate() {
         let is_active = app.active == Some(i);
         let armed = app.armed_close == Some(i);
-        let dirty = !d.dirty_edits().is_empty();
-        let name: String = {
-            let n = d.file_name();
-            if n.chars().count() > 24 {
-                format!("{}…", n.chars().take(23).collect::<String>())
-            } else {
-                n
+        let dirty = d.as_ref().is_some_and(|d| !d.dirty_edits().is_empty());
+        let (name, tip): (String, String) = match d {
+            Some(d) => {
+                let n = d.file_name();
+                let name = if n.chars().count() > 24 {
+                    format!("{}…", n.chars().take(23).collect::<String>())
+                } else {
+                    n
+                };
+                (name, d.path.display().to_string())
             }
+            None => ("untitled".to_string(), "empty tab — open a file to fill it".to_string()),
         };
         Frame::new()
             .fill(if is_active { theme::BG_HOVER } else { theme::BG_RAISED })
@@ -121,7 +128,7 @@ fn tab_strip(ui: &mut egui::Ui, app: &mut App) {
                 },
             ))
             .corner_radius(CornerRadius::same(6))
-            .inner_margin(egui::Margin::symmetric(10, 4))
+            .inner_margin(egui::Margin::symmetric(10, 5))
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.x = 5.0;
                 let resp = ui
@@ -138,7 +145,7 @@ fn tab_strip(ui: &mut egui::Ui, app: &mut App) {
                         )
                         .frame(false),
                     )
-                    .on_hover_text(d.path.display().to_string());
+                    .on_hover_text(tip);
                 if resp.clicked() {
                     focus = Some(i);
                 }
@@ -164,16 +171,26 @@ fn tab_strip(ui: &mut egui::Ui, app: &mut App) {
                 }
             });
     }
-    if ui
-        .add(
-            egui::Button::new(RichText::new(ic::PLUS).size(12.0).color(theme::TEXT_DIM))
-                .frame(false),
-        )
-        .on_hover_text("Open another file (Ctrl+O)")
-        .clicked()
-    {
-        plus = true;
-    }
+    // "+" chip — same frame language as the tabs, opens a blank page
+    Frame::new()
+        .fill(theme::BG_RAISED)
+        .stroke(Stroke::new(1.0, theme::EDGE))
+        .corner_radius(CornerRadius::same(6))
+        .inner_margin(egui::Margin::symmetric(9, 5))
+        .show(ui, |ui| {
+            if ui
+                .add(
+                    egui::Button::new(
+                        RichText::new(ic::PLUS).size(11.0).color(theme::TEXT_DIM),
+                    )
+                    .frame(false),
+                )
+                .on_hover_text("New empty tab")
+                .clicked()
+            {
+                plus = true;
+            }
+        });
     if let Some(i) = focus {
         app.focus_tab(i);
     }
@@ -181,6 +198,6 @@ fn tab_strip(ui: &mut egui::Ui, app: &mut App) {
         app.try_close_tab(i);
     }
     if plus {
-        app.open_dialog();
+        app.new_tab();
     }
 }

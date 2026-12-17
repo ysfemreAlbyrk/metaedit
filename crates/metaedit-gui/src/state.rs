@@ -23,9 +23,11 @@ pub(crate) enum Mode {
 /// all run off the UI thread via `poll_promise` so the interface never
 /// stalls. Polled once per frame in `App::poll_jobs`.
 pub(crate) enum Job {
-    /// inspect + structure + history for a new tab
+    /// inspect + structure + history for a new tab — `slot` replaces a
+    /// blank tab instead of appending when set
     OpenDoc {
         path: PathBuf,
+        slot: Option<usize>,
         promise: Promise<Result<Document, MetaError>>,
     },
     /// replace an existing doc in place (undo/restore follow-ups)
@@ -73,8 +75,8 @@ pub(crate) struct SaveOutcome {
 
 
 pub(crate) struct App {
-    /// open documents — each is a tab
-    pub(crate) docs: Vec<Document>,
+    /// open tabs — `None` is a blank (empty) tab
+    pub(crate) docs: Vec<Option<Document>>,
     pub(crate) active: Option<usize>,
     /// tab index whose close button is "armed" (dirty tab needs a 2nd click)
     pub(crate) armed_close: Option<usize>,
@@ -97,6 +99,8 @@ pub(crate) struct App {
     /// content transform vs. stored-declaration patch — applies to every
     /// save (see metaedit_core::EditMode).
     pub(crate) edit_mode: metaedit_core::EditMode,
+    /// compare shows only rows whose two sides differ
+    pub(crate) cmp_only_diff: bool,
 }
 
 pub(crate) fn recent_store_path() -> PathBuf {
@@ -182,6 +186,7 @@ impl App {
             was_maximized: false,
             dwm_styled: false,
             edit_mode: metaedit_core::EditMode::Auto,
+            cmp_only_diff: false,
         };
         // `metaedit-gui <file>… [--mode edit|compare|structure]` — files open
         // into tabs; in compare mode the first two positionals preload the
@@ -225,26 +230,49 @@ impl App {
     }
 
     pub(crate) fn active_doc(&self) -> Option<&Document> {
-        self.active.and_then(|i| self.docs.get(i))
+        self.active
+            .and_then(|i| self.docs.get(i))
+            .and_then(|d| d.as_ref())
     }
 
     pub(crate) fn active_doc_mut(&mut self) -> Option<&mut Document> {
-        self.active.and_then(|i| self.docs.get_mut(i))
+        self.active
+            .and_then(|i| self.docs.get_mut(i))
+            .and_then(|d| d.as_mut())
+    }
+
+    /// A blank tab — "new page" that a file can be opened into later.
+    pub(crate) fn new_tab(&mut self) {
+        self.docs.push(None);
+        self.active = Some(self.docs.len() - 1);
+        self.armed_close = None;
+        self.preview_open = false;
+        if self.mode == Mode::Compare {
+            self.mode = Mode::Edit;
+        }
     }
 
     /// Open a file in a tab — focuses the existing tab when already open.
+    /// A blank active tab is filled in place rather than pushing another tab.
     /// The load itself runs on a worker thread (`Job::OpenDoc`).
     pub(crate) fn open_doc(&mut self, path: PathBuf) {
-        if let Some(i) = self.docs.iter().position(|d| d.path == path) {
+        if let Some(i) = self
+            .docs
+            .iter()
+            .position(|d| matches!(d, Some(d) if d.path == path))
+        {
             self.focus_tab(i);
             return;
         }
         if self.jobs.iter().any(|j| matches!(j, Job::OpenDoc { path: p, .. } if *p == path)) {
             return; // already loading
         }
+        let slot = self
+            .active
+            .filter(|&i| self.docs.get(i).is_some_and(|d| d.is_none()));
         let p2 = path.clone();
         let promise = Promise::spawn_thread("open-doc", move || Document::open(p2));
-        self.jobs.push(Job::OpenDoc { path, promise });
+        self.jobs.push(Job::OpenDoc { path, slot, promise });
         self.set_status("Loading…", false);
     }
 
@@ -264,6 +292,7 @@ impl App {
         let dirty = self
             .docs
             .get(i)
+            .and_then(|d| d.as_ref())
             .map(|d| !d.dirty_edits().is_empty())
             .unwrap_or(false);
         if dirty && self.armed_close != Some(i) {
@@ -352,13 +381,13 @@ impl App {
     }
 
     pub(crate) fn save(&mut self) {
-        let Some(i) = self.active else { return };
-        let edits = self.docs[i].dirty_edits();
+        let Some(doc) = self.active_doc() else { return };
+        let edits = doc.dirty_edits();
         if edits.is_empty() {
             self.set_status("Nothing to save", false);
             return;
         }
-        let path = self.docs[i].path.clone();
+        let path = doc.path.clone();
         let orig = path.clone();
         let mode = self.edit_mode;
         let promise = Promise::spawn_thread("save", move || {
@@ -489,11 +518,19 @@ impl App {
                 continue;
             }
             match self.jobs.swap_remove(i) {
-                Job::OpenDoc { path, promise } => {
+                Job::OpenDoc { path, slot, promise } => {
                     match promise.block_and_take() {
                         Ok(doc) => {
-                            self.docs.push(doc);
-                            self.active = Some(self.docs.len() - 1);
+                            // fill the blank tab in place when one was open
+                            if let Some(s) =
+                                slot.filter(|&s| self.docs.get(s).is_some_and(|d| d.is_none()))
+                            {
+                                self.docs[s] = Some(doc);
+                                self.active = Some(s);
+                            } else {
+                                self.docs.push(Some(doc));
+                                self.active = Some(self.docs.len() - 1);
+                            }
                             self.armed_close = None;
                             self.preview_open = false;
                             self.recent.retain(|p| *p != path);
@@ -509,8 +546,12 @@ impl App {
                 Job::Reload { path, note, promise } => {
                     match promise.block_and_take() {
                         Ok(doc) => {
-                            if let Some(pos) = self.docs.iter().position(|d| d.path == path) {
-                                self.docs[pos] = doc;
+                            if let Some(pos) = self
+                                .docs
+                                .iter()
+                                .position(|d| matches!(d, Some(d) if d.path == path))
+                            {
+                                self.docs[pos] = Some(doc);
                             }
                             self.set_status(note, false);
                         }
@@ -552,10 +593,12 @@ impl App {
                                 )
                             };
                             if let Ok(doc) = out.doc {
-                                if let Some(pos) =
-                                    self.docs.iter().position(|d| d.path == orig_path)
+                                if let Some(pos) = self
+                                    .docs
+                                    .iter()
+                                    .position(|d| matches!(d, Some(d) if d.path == orig_path))
                                 {
-                                    self.docs[pos] = doc;
+                                    self.docs[pos] = Some(doc);
                                 }
                             }
                             self.set_status(msg, !failed.is_empty());

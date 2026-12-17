@@ -1,8 +1,9 @@
 //! Structure view — raw container layout for the active file.
 
 use eframe::egui;
-use egui::{CornerRadius, Frame, RichText};
+use egui::{pos2, vec2, Align2, CornerRadius, Frame, Rect, RichText, Sense, Stroke};
 use egui_phosphor::regular as ic;
+use metaedit_core::{Segment, StructureReport};
 
 use crate::state::App;
 use crate::theme;
@@ -83,7 +84,8 @@ pub(crate) fn structure_view(ui: &mut egui::Ui, app: &mut App) {
                     .color(theme::EDGE),
             );
         });
-    ui.add_space(8.0);
+    byte_map(ui, rep);
+    ui.add_space(10.0);
 
     egui::ScrollArea::vertical().id_salt("struct-scroll").show(ui, |ui| {
         egui::Grid::new("struct-grid")
@@ -178,4 +180,119 @@ pub(crate) fn structure_view(ui: &mut egui::Ui, app: &mut App) {
                 }
             });
     });
+}
+
+/// Deterministic color per segment kind — the same kind always paints the
+/// same hue, so repeated chunks (e.g. a run of IDATs) read as one band.
+fn seg_kind_color(kind: &str) -> egui::Color32 {
+    const PALETTE: &[egui::Color32] = &[
+        theme::ACCENT,
+        theme::CMP_L,
+        theme::VIOLET,
+        theme::ACCENT_WARM,
+        theme::OK,
+    ];
+    let h: u32 = kind.bytes().fold(0u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
+    PALETTE[(h as usize) % PALETTE.len()]
+}
+
+fn seg_color(s: &Segment) -> egui::Color32 {
+    if s.crc_ok == Some(false) {
+        theme::DANGER
+    } else if s.description.contains("unknown") {
+        theme::VIOLET
+    } else {
+        let c = seg_kind_color(&s.kind);
+        if s.critical { c } else { c.gamma_multiply(0.55) }
+    }
+}
+
+/// Proportional byte map — one band where each segment's width is its share
+/// of the file. Gaps between catalogued segments stay dark; trailing bytes
+/// get a warm cap. Hover a segment for offset/length.
+fn byte_map(ui: &mut egui::Ui, rep: &StructureReport) {
+    const BAR_H: f32 = 30.0;
+    let w = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(vec2(w, BAR_H + 14.0), Sense::hover());
+    let bar = Rect::from_min_size(rect.min, vec2(w, BAR_H));
+    let p = ui.painter().clone();
+
+    p.rect_filled(bar, CornerRadius::same(6), theme::BG_PANEL);
+    p.rect_stroke(
+        bar,
+        CornerRadius::same(6),
+        Stroke::new(1.0, theme::EDGE),
+        egui::StrokeKind::Inside,
+    );
+    let inner = bar.shrink(1.5);
+    let total = (rep.size_bytes.max(1)) as f64;
+    let x_of = |off: u64| inner.min.x + (off as f64 / total) as f32 * inner.width();
+
+    let clip = ui.painter().with_clip_rect(inner);
+    for (i, s) in rep.segments.iter().enumerate() {
+        let x0 = x_of(s.offset);
+        let x1 = x_of(s.offset.saturating_add(s.length));
+        let seg = Rect::from_min_max(
+            pos2(x0.max(inner.min.x), inner.min.y),
+            pos2(x1.max(x0 + 1.5).min(inner.max.x), inner.max.y),
+        );
+        let color = seg_color(s);
+        clip.rect_filled(seg, CornerRadius::ZERO, color.gamma_multiply(0.30));
+        clip.vline(seg.min.x, seg.y_range(), Stroke::new(1.0, color));
+        if seg.width() > s.kind.len() as f32 * 6.5 + 10.0 {
+            clip.text(
+                seg.center(),
+                Align2::CENTER_CENTER,
+                &s.kind,
+                egui::FontId::monospace(9.5),
+                color,
+            );
+        }
+        ui.interact(
+            seg,
+            ui.id().with(("struct-seg", i)),
+            Sense::hover(),
+        )
+        .on_hover_text(format!(
+            "{} @ {:#08x} — {} bytes\n{}",
+            s.kind,
+            s.offset,
+            s.length,
+            s.description
+        ));
+    }
+
+    // bytes past the logical end — warm hatched cap
+    if rep.trailing_bytes > 0 {
+        let start = rep.size_bytes.saturating_sub(rep.trailing_bytes);
+        let x0 = x_of(start).min(inner.max.x - 2.0);
+        let cap = Rect::from_min_max(pos2(x0, inner.min.y), inner.max);
+        clip.rect_filled(cap, CornerRadius::ZERO, theme::ACCENT_WARM.gamma_multiply(0.25));
+        clip.vline(cap.min.x, cap.y_range(), Stroke::new(1.0, theme::ACCENT_WARM));
+        if cap.width() > 46.0 {
+            clip.text(
+                cap.center(),
+                Align2::CENTER_CENTER,
+                "TRAILING",
+                egui::FontId::monospace(9.0),
+                theme::ACCENT_WARM,
+            );
+        }
+    }
+
+    // ruler: start/end offsets under the band
+    p.text(
+        pos2(bar.min.x + 2.0, bar.max.y + 7.0),
+        Align2::LEFT_CENTER,
+        "0x0",
+        egui::FontId::monospace(9.0),
+        theme::EDGE,
+    );
+    p.text(
+        pos2(bar.max.x - 2.0, bar.max.y + 7.0),
+        Align2::RIGHT_CENTER,
+        format!("{:#x}", rep.size_bytes),
+        egui::FontId::monospace(9.0),
+        theme::EDGE,
+    );
 }

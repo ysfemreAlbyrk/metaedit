@@ -15,6 +15,9 @@ pub const ACCENT_WARM: Color32 = Color32::from_rgb(238, 179, 99); // amber
 pub const DANGER: Color32 = Color32::from_rgb(240, 102, 112);
 pub const OK: Color32 = Color32::from_rgb(120, 210, 130);
 pub const VIOLET: Color32 = Color32::from_rgb(169, 148, 230);
+/// Compare pane accent — left is cool, right is warm.
+pub const CMP_L: Color32 = Color32::from_rgb(125, 178, 222);
+pub const CMP_R: Color32 = Color32::from_rgb(238, 179, 99);
 
 pub fn ns_color(ns: &str) -> Color32 {
     match ns {
@@ -49,12 +52,15 @@ pub fn apply(ctx: &egui::Context) {
     v.widgets.inactive.bg_fill = BG_RAISED;
     v.widgets.inactive.weak_bg_fill = BG_RAISED;
     v.widgets.inactive.fg_stroke = Stroke::new(1.0, TEXT);
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0, EDGE);
     v.widgets.hovered.bg_fill = BG_HOVER;
     v.widgets.hovered.weak_bg_fill = BG_HOVER;
     v.widgets.hovered.fg_stroke = Stroke::new(1.0, TEXT);
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0, EDGE);
     v.widgets.active.bg_fill = BG_HOVER;
     v.widgets.active.weak_bg_fill = BG_HOVER;
     v.widgets.active.fg_stroke = Stroke::new(1.0, ACCENT);
+    v.widgets.active.bg_stroke = Stroke::new(1.0, EDGE);
     v.widgets.open.bg_fill = BG_HOVER;
     v.selection.bg_fill = ACCENT.gamma_multiply(0.25);
     v.selection.stroke = Stroke::new(1.0, ACCENT);
